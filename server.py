@@ -15,12 +15,18 @@ import copy
 import csv
 import io
 import json
+import logging
+import logging.handlers
 import os
 import random
 import re
 import shutil
+import signal
 import socket
+import sys
 import threading
+import time
+import urllib.request
 import uuid
 from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -45,6 +51,7 @@ STATIC_FILES = {
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
 }
 SHEETS = None  # gsheets.Sheets, set in main()
+log = logging.getLogger("daily-tracker")
 
 
 # ---------- storage ----------
@@ -99,7 +106,7 @@ def migrate_single_user():
         if os.path.exists(src):
             shutil.move(src, os.path.join(udir(uid), os.path.basename(src)))
     store(USERS_F, [{"id": uid, "name": "Me", "avatar": "🐰", "created": date.today().isoformat()}])
-    print(f"Moved existing data into a profile named 'Me' ({uid}). Rename it in the app.")
+    log.info("Moved existing data into a profile named 'Me' (%s). Rename it in the app.", uid)
 
 
 def valid_date(s):
@@ -170,12 +177,13 @@ def _sync_once(uid):
             if note:
                 msg = f"{msg} {note}"
         except Exception as e:  # noqa: BLE001
-            print(f"chart error for {uid}: {e!r}")
+            log.warning("chart error for %s: %r", uid, e)
             msg, ok = f"{msg} Charts couldn't be updated: {SHEETS.friendly(e)}", False
         work["last"] = {"ok": ok, "at": now, "appended": appended, "updated": updated, "message": msg}
+        log.info("sync %s: %s", uid, msg)
         new_state = work
     except Exception as e:  # noqa: BLE001
-        print(f"sync error for {uid}: {e!r}")
+        log.warning("sync error for %s: %r", uid, e)
         new_state = state
         new_state["last"] = {"ok": False, "at": now, "message": SHEETS.friendly(e)}
     with LOCK:
@@ -205,7 +213,7 @@ def _sync_loop(uid):
                     RUNNING.discard(uid)
                     return
     except Exception as e:  # noqa: BLE001
-        print("sync loop error:", repr(e))
+        log.exception("sync loop error: %r", e)
         with SYNC_META:
             RUNNING.discard(uid)
 
@@ -228,7 +236,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "DailyTracker/2.0"
 
     def log_message(self, fmt, *args):
-        pass  # keep the console quiet
+        log.debug("%s %s", self.address_string(), fmt % args)  # access log, only with --verbose
 
     def send(self, code, body, ctype, extra=None):
         self.send_response(code)
@@ -257,9 +265,12 @@ class Handler(BaseHTTPRequestHandler):
             self.json({"error": str(e)}, 404)
         except (ValueError, TypeError) as e:
             self.json({"error": str(e) or "bad request"}, 400)
-        except Exception as e:  # noqa: BLE001
-            print("error:", repr(e))
-            self.json({"error": "server error"}, 500)
+        except Exception:  # noqa: BLE001
+            log.exception("unhandled error on %s %s", self.command, self.path)
+            try:
+                self.json({"error": "server error"}, 500)
+            except Exception:  # noqa: BLE001 - client may have gone away
+                pass
 
     def do_GET(self):
         self.handle_safely(self._get)
@@ -272,6 +283,9 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         p = u.path
+
+        if p == "/healthz":
+            return self.send(200, b"ok", "text/plain")
 
         if p in STATIC_FILES:
             name, ctype = STATIC_FILES[p]
@@ -431,6 +445,7 @@ class Handler(BaseHTTPRequestHandler):
                         day[k] = v
                 store(entries_f, entries)
             syncing = start_sync(uid)
+            log.info("saved %s for %s (%d answers)", d, uid, len(clean))
             return self.json({"ok": True, "saved": day, "syncing": syncing})
 
         if rest == "sheet":
@@ -480,6 +495,63 @@ def lan_ip():
         s.close()
 
 
+def setup_logging(log_file, verbose):
+    """Log to stderr (journald captures it under systemd) and optionally a rotating file."""
+    fmt = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+    root = logging.getLogger()
+    root.setLevel(logging.DEBUG if verbose else logging.INFO)
+    h = logging.StreamHandler(sys.stderr)
+    # journald adds its own timestamps
+    h.setFormatter(logging.Formatter("%(levelname)s %(message)s") if os.environ.get("INVOCATION_ID") else fmt)
+    root.addHandler(h)
+    if log_file:
+        os.makedirs(os.path.dirname(os.path.abspath(log_file)), exist_ok=True)
+        fh = logging.handlers.RotatingFileHandler(log_file, maxBytes=1_000_000, backupCount=5, encoding="utf-8")
+        fh.setFormatter(fmt)
+        root.addHandler(fh)
+
+    def excepthook(t, v, tb):  # crashes end up in the log, then systemd restarts us
+        log.critical("crash", exc_info=(t, v, tb))
+    sys.excepthook = excepthook
+    threading.excepthook = lambda a: log.error("thread %s crashed", a.thread and a.thread.name,
+                                               exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
+
+
+def sd_notify(msg):
+    """Tell systemd about our state (Type=notify / WatchdogSec). No-op outside systemd."""
+    addr = os.environ.get("NOTIFY_SOCKET")
+    if not addr:
+        return
+    if addr.startswith("@"):
+        addr = "\0" + addr[1:]
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.connect(addr)
+            s.sendall(msg.encode())
+    except OSError as e:
+        log.warning("sd_notify failed: %r", e)
+
+
+def start_watchdog(host, port):
+    """If systemd set WatchdogSec, ping it only while /healthz answers, so a hung server is restarted."""
+    usec = int(os.environ.get("WATCHDOG_USEC", "0") or 0)
+    if not usec:
+        return
+    interval = usec / 1e6 / 3
+    url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '') else host}:{port}/healthz"
+
+    def loop():
+        while True:
+            try:
+                with urllib.request.urlopen(url, timeout=max(2, interval)) as r:
+                    if r.status == 200:
+                        sd_notify("WATCHDOG=1")
+            except Exception as e:  # noqa: BLE001
+                log.warning("health check failed: %r", e)
+            time.sleep(interval)
+    threading.Thread(target=loop, name="watchdog", daemon=True).start()
+
+
 def main():
     global SHEETS
     ap = argparse.ArgumentParser(description="Daily Tracker LAN server")
@@ -488,19 +560,35 @@ def main():
     ap.add_argument("--credentials", default=os.environ.get(
         "GOOGLE_APPLICATION_CREDENTIALS", os.path.join(DATA, "service_account.json")),
         help="service account key JSON for Google Sheets sync")
+    ap.add_argument("--log-file", default=os.environ.get("TRACKER_LOG_FILE"),
+                    help="also log to this file (rotated at 1 MB, 5 kept)")
+    ap.add_argument("--verbose", action="store_true", help="log every request")
     a = ap.parse_args()
+    setup_logging(a.log_file, a.verbose)
     os.makedirs(DATA, exist_ok=True)
     migrate_single_user()
     SHEETS = gsheets.Sheets(a.credentials)
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
+    srv.daemon_threads = True
+
+    def stop(signum, _frame):
+        log.info("received %s, shutting down", signal.Signals(signum).name)
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, stop)
+
     sync_line = (f"on; share sheets with {SHEETS.email}" if SHEETS.available else f"off ({SHEETS.reason})")
-    print(f"Daily Tracker running.\n  On this computer: http://localhost:{a.port}\n"
-          f"  On your phone:    http://{lan_ip()}:{a.port}\n  Data folder:      {DATA}\n"
-          f"  Google Sheets:    {sync_line}\nCtrl+C to stop.")
+    log.info("Daily Tracker running. On this computer: http://localhost:%d  On your phone: http://%s:%d",
+             a.port, lan_ip(), a.port)
+    log.info("Data folder: %s  Google Sheets: %s", DATA, sync_line)
+    sd_notify("READY=1")
+    start_watchdog(a.host, a.port)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        print("\nBye!")
+        log.info("stopped (Ctrl+C)")
+    finally:
+        sd_notify("STOPPING=1")
+        srv.server_close()
 
 
 if __name__ == "__main__":

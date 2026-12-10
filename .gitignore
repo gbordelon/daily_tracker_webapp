@@ -22,3 +22,7 @@ Thumbs.db
 # Google credentials (never commit)
 service_account*.json
 *credentials*.json
+
+# Runtime
+.venv/
+logs/

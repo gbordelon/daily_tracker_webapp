@@ -106,23 +106,37 @@ python3 -m unittest discover -s tests
 
 The sync logic is tested against an in-memory fake worksheet, so the tests need no Google account or network.
 
-## Run at boot (Linux, optional)
+## Run as a service (Linux with systemd)
 
-`~/.config/systemd/user/daily-tracker.service`:
+`setup.sh` installs the app as a systemd service that runs from a Python virtual environment:
 
 ```
-[Unit]
-Description=Daily Tracker
-[Service]
-ExecStart=/usr/bin/python3 /path/to/daily-tracker/server.py
-Restart=on-failure
-[Install]
-WantedBy=default.target
+sudo ./setup.sh                      # install or update, port 8080
+sudo ./setup.sh --port 9000          # another port
+sudo ./setup.sh --user alice         # run as this user (default: the user who ran sudo)
+sudo ./setup.sh --credentials /path/service_account.json
+./setup.sh --dry-run                 # show every step and the unit file; change nothing
+sudo ./setup.sh --uninstall          # remove the service; keeps data, logs and .venv
 ```
 
-Then run `systemctl --user enable --now daily-tracker` and `loginctl enable-linger $USER`.
+What it sets up:
 
-On macOS or Windows, a login item or Task Scheduler entry that runs `python3 server.py` does the same job.
+1. **Virtual environment**: `.venv/` in the app folder, with `requirements.txt` installed, owned by the service user.
+2. **Start on boot**: the service is enabled for `multi-user.target` and starts after the network is up.
+3. **Restart on failure**:
+   1. `Restart=always` restarts the app 5 seconds after any crash, error exit or kill.
+   2. `StartLimitIntervalSec=0` means systemd never gives up restarting.
+   3. Errors while handling a request are logged and do not stop the server.
+4. **Hang detection**: the server pings the systemd watchdog only while its `/healthz` endpoint answers. If the server stops answering for 60 seconds, systemd restarts it.
+5. **Logs**:
+   1. The journal: `journalctl -u daily-tracker -f`.
+   2. A log file: `logs/daily-tracker.log`, rotated at 1 MB with 5 files kept. Crashes are logged with a full traceback.
+   3. To log every request, add `--verbose` to the `ExecStart` line, or run `python3 server.py --verbose` by hand.
+6. **Light sandboxing**: the service cannot gain new privileges, and system folders are read-only to it.
+
+To update the app, run `git pull && sudo ./setup.sh`. Re-running the script is safe.
+
+Needs Python 3.8+ with the venv module. On Debian, Ubuntu or Raspberry Pi OS, install it with `sudo apt install python3-venv`. If the `ufw` firewall is on, the script prints the command that lets phones connect.
 
 ## Notes
 
