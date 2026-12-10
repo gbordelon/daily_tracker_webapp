@@ -1,3 +1,20 @@
+# Tracker data (personal answers; never commit)
 data/
-__pycache__/
 *.tmp
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Exports
+*.csv
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~

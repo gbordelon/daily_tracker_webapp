@@ -50,3 +50,7 @@ On macOS or Windows, a login item or Task Scheduler entry that runs `python3 ser
 ## Notes
 
 The app uses the phone's date, so a day starts at local midnight. There is no login, which is fine on a home network. Do not expose the port to the internet.
+
+## License
+
+CC0 1.0 Universal. See `LICENSE`.
