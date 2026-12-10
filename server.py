@@ -27,6 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import sheets as gsheets
+from core import active, column_names
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(BASE, "static")
@@ -101,11 +102,6 @@ def migrate_single_user():
     print(f"Moved existing data into a profile named 'Me' ({uid}). Rename it in the app.")
 
 
-def active(item, d):
-    """Item applies to date d if it started on/before d and was not retired on/before d."""
-    return item["start"] <= d and (not item.get("end") or d < item["end"])
-
-
 def valid_date(s):
     if not isinstance(s, str) or not DATE_RE.match(s):
         raise ValueError("bad date")
@@ -166,10 +162,17 @@ def _sync_once(uid):
     work = copy.deepcopy(state)
     now = datetime.now().isoformat(timespec="seconds")
     try:
-        _, ws = SHEETS.worksheet(key)
+        sh, ws = SHEETS.worksheet(key)
         appended, updated = gsheets.sync_worksheet(ws, items, entries, work)
-        work["last"] = {"ok": True, "at": now, "appended": appended, "updated": updated,
-                        "message": _sent_msg(appended, updated)}
+        msg, ok = _sent_msg(appended, updated), True
+        try:  # charts are a bonus: a chart problem never blocks the data
+            note = gsheets.sync_charts(sh, items, entries, work)
+            if note:
+                msg = f"{msg} {note}"
+        except Exception as e:  # noqa: BLE001
+            print(f"chart error for {uid}: {e!r}")
+            msg, ok = f"{msg} Charts couldn't be updated: {SHEETS.friendly(e)}", False
+        work["last"] = {"ok": ok, "at": now, "appended": appended, "updated": updated, "message": msg}
         new_state = work
     except Exception as e:  # noqa: BLE001
         print(f"sync error for {uid}: {e!r}")
@@ -315,7 +318,7 @@ class Handler(BaseHTTPRequestHandler):
         numeric = q.get("numeric", ["0"])[0] == "1"
         buf = io.StringIO()
         w = csv.writer(buf)
-        w.writerow(["date"] + gsheets.column_names(items))
+        w.writerow(["date"] + column_names(items))
         conv = {"yes": "1", "no": "0", "skip": ""} if numeric else {"yes": "yes", "no": "no", "skip": "skip"}
         for d in sorted(entries):
             day = entries[d]
@@ -388,6 +391,10 @@ class Handler(BaseHTTPRequestHandler):
                 if action == "archive":
                     it["end"] = valid_date(b.get("date"))
                 elif action == "restore":
+                    # Remember the gap so days while it was retired stay "not tracked".
+                    back = valid_date(b["date"]) if b.get("date") else date.today().isoformat()
+                    if it.get("end") and back > it["end"]:
+                        it.setdefault("paused", []).append([it["end"], back])
                     it["end"] = None
                 elif action == "rename":
                     name = str(b.get("name", "")).strip()[:60]

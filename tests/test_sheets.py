@@ -25,7 +25,8 @@ def parse_a1(a1):
 class FakeWorksheet:
     """Implements the slice of gspread.Worksheet that sheets.sync_worksheet uses."""
 
-    def __init__(self, cols=26):
+    def __init__(self, cols=26, title="Daily Tracker", sid=0):
+        self.title, self.id = title, sid
         self.grid = []
         self.col_count = cols
         self.calls = []
@@ -55,6 +56,13 @@ class FakeWorksheet:
             out.pop()
         return out
 
+    def clear(self):
+        self.grid = []
+
+    def resize(self, rows=None, cols=None):
+        if cols:
+            self.col_count = cols
+
     def add_cols(self, n):
         self.col_count += n
 
@@ -80,6 +88,50 @@ class FakeWorksheet:
     def table(self):
         """Grid with serials converted back to ISO strings, for readable asserts."""
         return [[sheets.to_iso(v) or v for v in row] for row in self.grid]
+
+
+class FakeSpreadsheet:
+    """The slice of gspread.Spreadsheet used by sheets.sync_charts. Charts live in `charts`."""
+
+    def __init__(self):
+        self.tabs = [FakeWorksheet()]
+        self.charts = {}  # chartId -> {"sheetId", "spec"}
+        self.requests = []
+        self._next = 100
+
+    def worksheets(self):
+        return list(self.tabs)
+
+    def add_worksheet(self, title, rows, cols):
+        self._next += 1
+        ws = FakeWorksheet(cols=cols, title=title, sid=self._next)
+        self.tabs.append(ws)
+        return ws
+
+    def tab(self, title):
+        return next(t for t in self.tabs if t.title == title)
+
+    def batch_update(self, body):
+        replies = []
+        for r in body["requests"]:
+            self.requests.append(r)
+            if "addChart" in r:
+                self._next += 1
+                c = r["addChart"]["chart"]
+                self.charts[self._next] = {"sheetId": c["position"]["overlayPosition"]["anchorCell"]["sheetId"],
+                                           "spec": c["spec"]}
+                replies.append({"addChart": {"chart": dict(c, chartId=self._next)}})
+            elif "updateChartSpec" in r:
+                u = r["updateChartSpec"]
+                assert u["chartId"] in self.charts, "updating a chart that doesn't exist"
+                self.charts[u["chartId"]]["spec"] = u["spec"]
+                replies.append({})
+        return {"replies": replies}
+
+    def fetch_sheet_metadata(self):
+        return {"sheets": [{"properties": {"sheetId": t.id, "title": t.title},
+                            "charts": [{"chartId": cid, "spec": c["spec"]} for cid, c in self.charts.items()
+                                       if c["sheetId"] == t.id]} for t in self.tabs]}
 
 
 ITEMS = [{"id": "a1", "name": "Water"}, {"id": "b2", "name": "Read"}]
@@ -141,6 +193,84 @@ class SyncTests(unittest.TestCase):
         items = [{"id": "a1", "name": "Walk"}, {"id": "b2", "name": "Walk"}]
         sheets.sync_worksheet(ws, items, {"2026-12-09": {"a1": "yes", "b2": "no"}}, state)
         self.assertEqual(ws.table(), [["date", "Walk", "Walk (2)"], ["2026-12-09", 1, 0]])
+
+
+class ChartTests(unittest.TestCase):
+    def test_all_goals_met_is_backward_compatible(self):
+        items = [{"id": "a1", "name": "Water", "start": "2026-12-01", "end": None},
+                 {"id": "b2", "name": "Read", "start": "2026-12-01", "end": None}]
+        entries = {"2026-12-01": {"a1": "yes", "b2": "yes"}, "2026-12-02": {"a1": "yes", "b2": "no"}}
+        before = sheets.chart_table(items, entries)
+        # A goal added on Dec 3 must not turn Dec 1 into a miss.
+        items.append({"id": "c3", "name": "Stretch", "start": "2026-12-03", "end": None})
+        entries["2026-12-03"] = {"a1": "yes", "b2": "yes", "c3": "yes"}
+        entries["2026-12-04"] = {"a1": "yes", "b2": "yes", "c3": "skip"}
+        after = sheets.chart_table(items, entries)
+        self.assertEqual([r[1] for r in before[1:]], [1, 0])
+        self.assertEqual([r[1] for r in after[1:]], [1, 0, 1, 0])
+        self.assertEqual(after[0], ["date", "All goals met", "Water", "Read", "Stretch"])
+        self.assertEqual(after[1][4], "")  # Stretch not tracked yet on Dec 1: blank, not 0
+
+    def test_retired_and_restored_goal_keeps_history(self):
+        items = [{"id": "a1", "name": "Water", "start": "2026-12-01", "end": None},
+                 {"id": "b2", "name": "Read", "start": "2026-12-01", "end": None,
+                  "paused": [["2026-12-02", "2026-12-04"]]}]  # retired Dec 2, back Dec 4
+        entries = {"2026-12-02": {"a1": "yes"}, "2026-12-03": {"a1": "yes"}, "2026-12-04": {"a1": "yes"}}
+        self.assertEqual([r[1] for r in sheets.chart_table(items, entries)[1:]], [1, 1, 0])
+
+    def test_rolling_rate_and_gap_days(self):
+        items = [{"id": "a1", "name": "Water", "start": "2026-12-01", "end": None}]
+        entries = {"2026-12-01": {"a1": "yes"}, "2026-12-03": {"a1": "no"}}
+        rows = sheets.chart_table(items, entries)
+        self.assertEqual(rows[1:], [["2026-12-01", 1, 100], ["2026-12-02", "", 100], ["2026-12-03", 0, 50]])
+
+    def test_charts_created_once_then_updated_for_new_goal(self):
+        sh, state = FakeSpreadsheet(), {}
+        items = [{"id": "a1", "name": "Water", "start": "2026-12-01", "end": None}]
+        entries = {"2026-12-01": {"a1": "yes"}}
+        self.assertEqual(sheets.sync_charts(sh, items, entries, state), "Charts added.")
+        self.assertEqual(len(sh.charts), 2)
+        self.assertEqual([t.title for t in sh.tabs], ["Daily Tracker", "Chart data", "Charts"])
+        data = sh.tab("Chart data")
+        self.assertEqual(data.table()[0], ["date", "All goals met", "Water"])
+        line = next(c for c in sh.charts.values() if c["spec"]["title"] == sheets.LINE_TITLE)
+        self.assertEqual(len(line["spec"]["basicChart"]["series"]), 1)
+
+        n_req = len(sh.requests)
+        self.assertEqual(sheets.sync_charts(sh, items, entries, state), "")
+        self.assertEqual(len(sh.requests), n_req)  # unchanged: no chart requests
+
+        items.append({"id": "b2", "name": "Read", "start": "2026-12-02", "end": None})
+        entries["2026-12-02"] = {"a1": "yes", "b2": "no"}
+        sheets.sync_charts(sh, items, entries, state)
+        self.assertEqual(len(sh.charts), 2)
+        series = line["spec"]["basicChart"]["series"]
+        self.assertEqual([s_["series"]["sourceRange"]["sources"][0]["startColumnIndex"] for s_ in series], [2, 3])
+        self.assertEqual(data.table()[0], ["date", "All goals met", "Water", "Read"])
+
+    def test_relinking_reuses_charts_and_deleted_chart_stays_deleted(self):
+        sh = FakeSpreadsheet()
+        items = [{"id": "a1", "name": "Water", "start": "2026-12-01", "end": None}]
+        entries = {"2026-12-01": {"a1": "yes"}}
+        sheets.sync_charts(sh, items, entries, {})
+        sheets.sync_charts(sh, items, entries, {})  # sync state lost (sheet re-linked)
+        self.assertEqual(len(sh.charts), 2)
+
+        state = {}
+        sheets.sync_charts(sh, items, entries, state)
+        del sh.charts[state["charts"]["line"]]  # person deletes the line chart
+        items.append({"id": "b2", "name": "Read", "start": "2026-12-02", "end": None})
+        sheets.sync_charts(sh, items, entries, state)  # must not fail or recreate it
+        self.assertEqual(len(sh.charts), 1)
+
+    def test_chart_requests_are_well_formed(self):
+        spec = sheets.line_spec(7, 3)["basicChart"]
+        self.assertEqual(spec["chartType"], "LINE")
+        src = spec["domains"][0]["domain"]["sourceRange"]["sources"][0]
+        self.assertEqual(src, {"sheetId": 7, "startRowIndex": 0, "startColumnIndex": 0, "endColumnIndex": 1})
+        self.assertNotIn("endRowIndex", src)  # open-ended so new days appear automatically
+        self.assertEqual(sheets.bar_spec(7)["basicChart"]["series"][0]["series"]["sourceRange"]["sources"][0]
+                         ["startColumnIndex"], 1)
 
 
 if __name__ == "__main__":

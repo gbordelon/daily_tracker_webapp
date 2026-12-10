@@ -720,7 +720,7 @@ async function renderItems() {
       setTimeout(() => { if (b.isConnected) { b.classList.remove("warn"); b.innerHTML = ICON.x; } }, 2500);
       return;
     }
-    const body = act === "archive" ? { date: S.date } : act === "up" ? { dir: -1 } : act === "down" ? { dir: 1 } : {};
+    const body = act === "archive" || act === "restore" ? { date: S.date } : act === "up" ? { dir: -1 } : act === "down" ? { dir: 1 } : {};
     const path = U(`/items/${id}/${act === "up" || act === "down" ? "move" : act}`);
     try { await api(path, { method: "POST", body }); } catch (err) { return toast(err.message, true); }
     if (act === "archive") { li.classList.add("leaving"); say("Retired. History kept!"); await new Promise(r => setTimeout(r, 300)); }
@@ -799,7 +799,7 @@ function renderSheetCard(sync) {
         <input id="sheetUrl" placeholder="https://docs.google.com/spreadsheets/d/…" inputmode="url">
         <button class="go" type="submit">Connect</button>
       </form>
-      <p>Your days are then sent automatically every time you save.</p></div>`;
+      <p>Your days are then sent every time you save, and a "Charts" tab is added with your progress.</p></div>`;
     wireCopy(box);
     $("#sheetForm").onsubmit = async e => {
       e.preventDefault();
@@ -819,7 +819,7 @@ function renderSheetCard(sync) {
     return;
   }
   box.innerHTML = `<div class="card2"><h3>Google Sheet <span class="pill">connected</span></h3>
-      <p><a class="sheetlink" href="${esc(sh.url)}" target="_blank" rel="noopener">${esc(sh.title || "Open sheet")}</a>, tab "Daily Tracker"</p>
+      <p><a class="sheetlink" href="${esc(sh.url)}" target="_blank" rel="noopener">${esc(sh.title || "Open sheet")}</a>: data in "Daily Tracker", charts in "Charts"</p>
       <p id="unsent">${sync ? (sync.unsent ? `${sync.unsent} day${sync.unsent === 1 ? "" : "s"} waiting to send.` : "Everything has been sent.") : ""}</p>
       <button class="sbtn" id="syncNow">Sync now</button>
       <div class="syncline" id="syncLine"></div>

@@ -8,15 +8,25 @@ service account's email. The tracker writes to a tab named "Daily Tracker":
 
 1 = yes, 0 = no, blank = skip / not tracked.
 
+Charts: the first sync to a sheet also adds a "Charts" tab with two charts, fed by a
+"Chart data" tab that the tracker rewrites whenever something changes:
+  1. a line chart with one series per goal: % of the last 7 tracked days it was done;
+  2. a column chart of days when every goal was met (1) or not (0).
+"All goals met" only counts goals that were being tracked on that day, so adding a goal
+later never turns an earlier perfect day into a miss.
+
 "Unsent" data = every date whose answers differ from what was last sent. New dates are
 appended; dates already in the sheet (e.g. a skip that later became a yes) are updated
 in place, touching only the goal cells, so extra columns or formulas you add are kept.
 """
+import hashlib
 import json
 import os
 import re
 import threading
 from datetime import date, timedelta
+
+from core import active, column_names
 
 try:
     import gspread
@@ -29,6 +39,13 @@ except ImportError:  # sync is optional; the tracker runs without these packages
 
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 WORKSHEET = "Daily Tracker"
+CHARTS_TAB = "Charts"
+DATA_TAB = "Chart data"
+WINDOW = 7  # days in the rolling completion rate
+LINE_TITLE = "Goals: % done over the last 7 days"
+BAR_TITLE = "Days with all goals met"
+PALETTE = ["#e2718f", "#3fae85", "#8c74e8", "#d4a72c", "#4aa3df", "#f08a4b",
+           "#b05fc4", "#5c9e3a", "#d1495b", "#2a9d8f", "#7a6ff0", "#c9852b"]
 VALUE = {"yes": 1, "no": 0, "skip": ""}
 _KEY_IN_URL = re.compile(r"/spreadsheets/d/([a-zA-Z0-9_-]{20,})")
 _BARE_KEY = re.compile(r"^[a-zA-Z0-9_-]{20,}$")
@@ -66,16 +83,6 @@ def to_iso(v):
     if isinstance(v, str) and _ISO.match(v.strip()):
         return v.strip()
     return None
-
-
-def column_names(items):
-    """Unique header names in item order (two goals may share a name)."""
-    seen, out = {}, []
-    for it in items:
-        n = it["name"]
-        seen[n] = seen.get(n, 0) + 1
-        out.append(n if seen[n] == 1 else f"{n} ({seen[n]})")
-    return out
 
 
 def unsent_dates(entries, state):
@@ -153,6 +160,168 @@ def sync_worksheet(ws, items, entries, state):
     for d in todo:
         sent[d] = dict(entries[d])
     return len(new_rows), sum(1 for d in todo if d in row_of)
+
+
+# ---------- charts ----------
+def all_met(items, day, d):
+    """1 if every goal tracked on date d was answered yes, 0 if not, '' if nothing was tracked."""
+    tracked = [it for it in items if active(it, d)]
+    if not tracked:
+        return ""
+    return 1 if all(day.get(it["id"]) == "yes" for it in tracked) else 0
+
+
+def chart_table(items, entries):
+    """Rows for the 'Chart data' tab: date, all-goals-met, then one 7-day % column per goal.
+
+    Every calendar day from the first to the last saved day gets a row, so the time axis
+    has no jumps. Days that were never saved have a blank 'all goals met'.
+    """
+    header = ["date", "All goals met"] + column_names(items)
+    if not entries:
+        return [header]
+    first, last = date.fromisoformat(min(entries)), date.fromisoformat(max(entries))
+    rows = [header]
+    d = first
+    while d <= last:
+        ds = d.isoformat()
+        day = entries.get(ds)
+        row = [ds, all_met(items, day, ds) if day is not None else ""]
+        for it in items:
+            done = []
+            for k in range(WINDOW):
+                dk = (d - timedelta(days=k)).isoformat()
+                e = entries.get(dk)
+                if e is not None and active(it, dk):
+                    done.append(1 if e.get(it["id"]) == "yes" else 0)
+            row.append(round(100 * sum(done) / len(done)) if done else "")
+        rows.append(row)
+        d += timedelta(days=1)
+    return rows
+
+
+def _rgb(hex_color):
+    h = hex_color.lstrip("#")
+    return {"rgbColor": {"red": int(h[0:2], 16) / 255, "green": int(h[2:4], 16) / 255,
+                         "blue": int(h[4:6], 16) / 255}}
+
+
+def _col(sheet_id, col):
+    # No endRowIndex: the chart grows automatically as days are added.
+    return {"sourceRange": {"sources": [{"sheetId": sheet_id, "startRowIndex": 0,
+                                         "startColumnIndex": col, "endColumnIndex": col + 1}]}}
+
+
+def line_spec(data_id, n_goals):
+    return {
+        "title": LINE_TITLE,
+        "basicChart": {
+            "chartType": "LINE",
+            "legendPosition": "BOTTOM_LEGEND",
+            "headerCount": 1,
+            "lineSmoothing": True,
+            "axis": [
+                {"position": "BOTTOM_AXIS", "title": "Date"},
+                {"position": "LEFT_AXIS", "title": "% of tracked days done",
+                 "viewWindowOptions": {"viewWindowMode": "EXPLICIT", "viewWindowMin": 0, "viewWindowMax": 100}},
+            ],
+            "domains": [{"domain": _col(data_id, 0)}],
+            "series": [{"series": _col(data_id, 2 + k), "targetAxis": "LEFT_AXIS",
+                        "colorStyle": _rgb(PALETTE[k % len(PALETTE)])} for k in range(n_goals)],
+        },
+    }
+
+
+def bar_spec(data_id):
+    return {
+        "title": BAR_TITLE,
+        "basicChart": {
+            "chartType": "COLUMN",
+            "legendPosition": "NO_LEGEND",
+            "headerCount": 1,
+            "axis": [
+                {"position": "BOTTOM_AXIS", "title": "Date"},
+                {"position": "LEFT_AXIS", "title": "All goals met (1 = yes)",
+                 "viewWindowOptions": {"viewWindowMode": "EXPLICIT", "viewWindowMin": 0, "viewWindowMax": 1}},
+            ],
+            "domains": [{"domain": _col(data_id, 0)}],
+            "series": [{"series": _col(data_id, 1), "targetAxis": "LEFT_AXIS", "colorStyle": _rgb("#3fae85")}],
+        },
+    }
+
+
+def _tab(sh, title, rows=100, cols=10):
+    """Open a tab by title, creating it if missing."""
+    for ws in sh.worksheets():
+        if ws.title == title:
+            return ws
+    return sh.add_worksheet(title=title, rows=rows, cols=cols)
+
+
+def _add_chart(spec, sheet_id, row, height):
+    return {"addChart": {"chart": {"spec": spec, "position": {"overlayPosition": {
+        "anchorCell": {"sheetId": sheet_id, "rowIndex": row, "columnIndex": 0},
+        "offsetXPixels": 12, "offsetYPixels": 12, "widthPixels": 860, "heightPixels": height}}}}}
+
+
+def _find_charts(sh, sheet_id=None):
+    """{title: chartId} for charts on one tab (or on any tab if sheet_id is None)."""
+    found = {}
+    for tab in sh.fetch_sheet_metadata().get("sheets", []):
+        if sheet_id is not None and tab["properties"]["sheetId"] != sheet_id:
+            continue
+        for c in tab.get("charts", []):
+            found[c.get("spec", {}).get("title", "")] = c["chartId"]
+    return found
+
+
+def sync_charts(sh, items, entries, state):
+    """Keep the 'Chart data' tab current and make sure the two charts exist. Mutates `state`.
+
+    Returns a short note for the status line ('' when nothing new to report).
+    """
+    if not items:
+        return ""  # a line chart needs at least one series
+    table = chart_table(items, entries)
+    digest = hashlib.sha1(json.dumps(table).encode()).hexdigest()
+    charts = state.get("charts")
+    n = len(items)
+    if charts and charts.get("n") == n and state.get("chart_hash") == digest:
+        return ""  # nothing changed: no API calls
+
+    data_ws = _tab(sh, DATA_TAB)
+    if state.get("chart_hash") != digest:
+        data_ws.resize(rows=max(len(table) + 50, 100), cols=max(len(table[0]) + 2, 10))
+        data_ws.clear()
+        data_ws.update(table, range_name="A1", value_input_option="USER_ENTERED")
+        state["chart_hash"] = digest
+
+    if not charts:
+        charts_ws = _tab(sh, CHARTS_TAB, rows=60, cols=12)
+        existing = _find_charts(sh, charts_ws.id)  # reuse if this sheet was linked before
+        reqs = []
+        if LINE_TITLE in existing:
+            reqs.append({"updateChartSpec": {"chartId": existing[LINE_TITLE], "spec": line_spec(data_ws.id, n)}})
+        else:
+            reqs.append(_add_chart(line_spec(data_ws.id, n), charts_ws.id, row=0, height=420))
+        if BAR_TITLE not in existing:
+            reqs.append(_add_chart(bar_spec(data_ws.id), charts_ws.id, row=22, height=300))
+        resp = sh.batch_update({"requests": reqs})
+        for r in resp.get("replies", []):
+            if r and "addChart" in r:
+                c = r["addChart"]["chart"]
+                existing[c["spec"]["title"]] = c["chartId"]
+        state["charts"] = {"line": existing[LINE_TITLE], "bar": existing[BAR_TITLE], "n": n}
+        return "Charts added."
+
+    if charts.get("n") != n:
+        # A goal was added: one line-chart series per goal. If the person deleted the
+        # chart on purpose, leave it deleted.
+        if charts["line"] in _find_charts(sh).values():
+            sh.batch_update({"requests": [{"updateChartSpec": {"chartId": charts["line"],
+                                                               "spec": line_spec(data_ws.id, n)}}]})
+        charts["n"] = n
+    return ""
 
 
 class Sheets:

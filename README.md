@@ -59,6 +59,23 @@ Your past days are sent right away, and new days are sent every time you save. *
 4. A new goal adds a column. Renaming a goal renames its column header.
 5. Connecting a different Sheet sends all days to it again.
 
+### Charts
+
+The first sync to a Sheet adds two tabs:
+
+1. **Charts**:
+   1. A line chart, "Goals: % done over the last 7 days", with one line per goal. Each point is the share of the last 7 days, among days the goal was tracked, on which it was done. A rolling rate is used because raw yes/no values would plot as overlapping 0/1 steps.
+   2. A column chart, "Days with all goals met", with a bar on each day every goal was done.
+2. **Chart data**: the numbers behind both charts. The tracker rewrites this tab whenever something changes, so do not edit it. Put your own work in other tabs.
+
+Rules that keep history stable:
+
+1. "All goals met" only counts the goals that were being tracked on that day. Adding a goal later never turns an earlier perfect day into a miss.
+2. Retiring a goal removes it from later days. If a retired goal is brought back, the days while it was retired still don't count it.
+3. A skip counts as not met. Days that were never saved show no bar.
+4. When you add a goal, a line for it is added to the line chart. New days appear in both charts automatically.
+5. You can move, resize or restyle the charts. A deleted chart is not recreated.
+
 ## CSV export
 
 Each download has one row per day and one column per goal. There are two versions:
