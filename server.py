@@ -1,38 +1,49 @@
 #!/usr/bin/env python3
-"""Daily Tracker - a tiny LAN web app for daily yes/no goals.
+"""Daily Tracker - a tiny LAN web app for daily yes/no goals, for several people.
 
-Run:  python3 server.py            (default port 8080)
+Run:  python3 server.py                     (default port 8080)
       python3 server.py --port 9000
-Data: ./data/items.json and ./data/entries.json  (override with TRACKER_DATA=/path)
-No third-party dependencies. Python 3.8+.
+      python3 server.py --credentials /path/to/service_account.json
+
+Data:  ./data/users.json and ./data/users/<id>/{items,entries,sync}.json
+       (override the folder with TRACKER_DATA=/path)
+Google Sheets sync is optional: pip install -r requirements.txt and add a service
+account key (see README). Without it everything else works.
 """
 import argparse
+import copy
 import csv
 import io
 import json
 import os
+import random
 import re
+import shutil
 import socket
 import threading
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
+
+import sheets as gsheets
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(BASE, "static")
 DATA = os.environ.get("TRACKER_DATA", os.path.join(BASE, "data"))
-ITEMS_F = os.path.join(DATA, "items.json")
-ENTRIES_F = os.path.join(DATA, "entries.json")
-LOCK = threading.Lock()
+USERS_F = os.path.join(DATA, "users.json")
+LOCK = threading.RLock()
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+ID_RE = r"[0-9a-f]{6,32}"
 ANSWERS = {"yes", "no", "skip"}
+AVATARS = ["🐰", "🐻", "🐱", "🐶", "🦊", "🐼", "🐸", "🐥", "🐨", "🐯", "🦄", "🐙"]
 STATIC_FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/icon.svg": ("icon.svg", "image/svg+xml"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
 }
+SHEETS = None  # gsheets.Sheets, set in main()
 
 
 # ---------- storage ----------
@@ -46,13 +57,48 @@ def load(path, default):
 
 def store(path, obj):
     """Atomic write: temp file + rename, so a crash never leaves a half-written file."""
-    os.makedirs(DATA, exist_ok=True)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, indent=1)
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
+
+
+def udir(uid):
+    return os.path.join(DATA, "users", uid)
+
+
+def ufile(uid, name):
+    return os.path.join(udir(uid), name + ".json")
+
+
+def get_user(uid):
+    u = next((u for u in load(USERS_F, []) if u["id"] == uid), None)
+    if not u:
+        raise LookupError("no such person")
+    return u
+
+
+def public_user(u):
+    return {"id": u["id"], "name": u["name"], "avatar": u.get("avatar", ""),
+            "sheet": {"key": u["sheet_key"], "title": u.get("sheet_title", ""),
+                      "url": gsheets.sheet_url(u["sheet_key"])} if u.get("sheet_key") else None}
+
+
+def migrate_single_user():
+    """v1 stored one person's data in data/items.json + entries.json. Move it into a profile."""
+    old_items, old_entries = os.path.join(DATA, "items.json"), os.path.join(DATA, "entries.json")
+    if os.path.exists(USERS_F) or not (os.path.exists(old_items) or os.path.exists(old_entries)):
+        return
+    uid = uuid.uuid4().hex[:10]
+    os.makedirs(udir(uid), exist_ok=True)
+    for src in (old_items, old_entries):
+        if os.path.exists(src):
+            shutil.move(src, os.path.join(udir(uid), os.path.basename(src)))
+    store(USERS_F, [{"id": uid, "name": "Me", "avatar": "🐰", "created": date.today().isoformat()}])
+    print(f"Moved existing data into a profile named 'Me' ({uid}). Rename it in the app.")
 
 
 def active(item, d):
@@ -79,9 +125,104 @@ def streak(entries, item_id, d):
     return n
 
 
+def clean_name(s):
+    n = str(s or "").strip()[:40]
+    if not n:
+        raise ValueError("name required")
+    return n
+
+
+# ---------- Google Sheets sync (background, one at a time per person) ----------
+SYNC_META = threading.Lock()
+RUNNING, AGAIN = set(), set()
+
+
+def sync_status(uid):
+    u = get_user(uid)
+    with LOCK:
+        entries = load(ufile(uid, "entries"), {})
+        state = load(ufile(uid, "sync"), {})
+    with SYNC_META:
+        running = uid in RUNNING
+    return {
+        "available": SHEETS.available, "reason": SHEETS.reason, "email": SHEETS.email,
+        "sheet": public_user(u)["sheet"], "running": running,
+        "unsent": len(gsheets.unsent_dates(entries, state)) if u.get("sheet_key") else 0,
+        "last": state.get("last"),
+    }
+
+
+def _sync_once(uid):
+    u = get_user(uid)
+    key = u.get("sheet_key")
+    if not key or not SHEETS.available:
+        return
+    with LOCK:
+        items = load(ufile(uid, "items"), [])
+        entries = load(ufile(uid, "entries"), {})
+        state = load(ufile(uid, "sync"), {})
+    if state.get("key") != key:  # new sheet: send everything
+        state = {"key": key}
+    work = copy.deepcopy(state)
+    now = datetime.now().isoformat(timespec="seconds")
+    try:
+        _, ws = SHEETS.worksheet(key)
+        appended, updated = gsheets.sync_worksheet(ws, items, entries, work)
+        work["last"] = {"ok": True, "at": now, "appended": appended, "updated": updated,
+                        "message": _sent_msg(appended, updated)}
+        new_state = work
+    except Exception as e:  # noqa: BLE001
+        print(f"sync error for {uid}: {e!r}")
+        new_state = state
+        new_state["last"] = {"ok": False, "at": now, "message": SHEETS.friendly(e)}
+    with LOCK:
+        # A newer save may have changed entries meanwhile; AGAIN handles that.
+        store(ufile(uid, "sync"), new_state)
+
+
+def _sent_msg(a, u):
+    if not a and not u:
+        return "Already up to date."
+    parts = []
+    if a:
+        parts.append(f"{a} new day{'s' if a != 1 else ''}")
+    if u:
+        parts.append(f"{u} updated")
+    return "Sent " + ", ".join(parts) + "."
+
+
+def _sync_loop(uid):
+    try:
+        while True:
+            with SYNC_META:
+                AGAIN.discard(uid)
+            _sync_once(uid)
+            with SYNC_META:
+                if uid not in AGAIN:
+                    RUNNING.discard(uid)
+                    return
+    except Exception as e:  # noqa: BLE001
+        print("sync loop error:", repr(e))
+        with SYNC_META:
+            RUNNING.discard(uid)
+
+
+def start_sync(uid):
+    """Kick off a background sync; if one is running, it repeats once when done."""
+    if not SHEETS.available or not get_user(uid).get("sheet_key"):
+        return False
+    with SYNC_META:
+        if uid in RUNNING:
+            AGAIN.add(uid)
+            return True
+        RUNNING.add(uid)
+    threading.Thread(target=_sync_loop, args=(uid,), daemon=True).start()
+    return True
+
+
 # ---------- HTTP ----------
 class Handler(BaseHTTPRequestHandler):
-    server_version = "DailyTracker/1.0"
+    server_version = "DailyTracker/2.0"
 
     def log_message(self, fmt, *args):
         pass  # keep the console quiet
@@ -109,7 +250,9 @@ class Handler(BaseHTTPRequestHandler):
     def handle_safely(self, fn):
         try:
             fn()
-        except (ValueError, KeyError, TypeError) as e:
+        except LookupError as e:
+            self.json({"error": str(e)}, 404)
+        except (ValueError, TypeError) as e:
             self.json({"error": str(e) or "bad request"}, 400)
         except Exception as e:  # noqa: BLE001
             print("error:", repr(e))
@@ -132,21 +275,27 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(STATIC, name), "rb") as f:
                 return self.send(200, f.read(), ctype)
 
-        if p == "/api/state":
-            d = valid_date(q.get("date", [""])[0])
-            with LOCK:
-                items = load(ITEMS_F, [])
-                entries = load(ENTRIES_F, {})
-            return self.json({
-                "items": [i for i in items if active(i, d)],
-                "saved": entries.get(d, {}),
-            })
+        if p == "/api/users":
+            return self.json({"users": [public_user(x) for x in load(USERS_F, [])],
+                              "avatars": AVATARS,
+                              "sheets": {"available": SHEETS.available, "reason": SHEETS.reason,
+                                         "email": SHEETS.email}})
 
-        if p == "/api/items":
+        m = re.match(rf"^/api/u/({ID_RE})/(state|items|export\.csv|sync)$", p)
+        if not m:
+            return self.json({"error": "not found"}, 404)
+        uid, what = m.groups()
+        get_user(uid)
+        with LOCK:
+            items = load(ufile(uid, "items"), [])
+            entries = load(ufile(uid, "entries"), {})
+
+        if what == "state":
             d = valid_date(q.get("date", [""])[0])
-            with LOCK:
-                items = load(ITEMS_F, [])
-                entries = load(ENTRIES_F, {})
+            return self.json({"items": [i for i in items if active(i, d)], "saved": entries.get(d, {})})
+
+        if what == "items":
+            d = valid_date(q.get("date", [""])[0])
             out = []
             for i in items:
                 i = dict(i)
@@ -159,56 +308,82 @@ class Handler(BaseHTTPRequestHandler):
                     counts[a] = counts.get(a, 0) + 1
             return self.json({"items": out, "stats": {"days": len(entries), **counts}})
 
-        if p == "/export.csv":
-            numeric = q.get("numeric", ["0"])[0] == "1"
-            with LOCK:
-                items = load(ITEMS_F, [])
-                entries = load(ENTRIES_F, {})
-            buf = io.StringIO()
-            w = csv.writer(buf)
-            # Unique column names even if two goals share a name.
-            seen, header = {}, ["date"]
-            for i in items:
-                n = i["name"]
-                seen[n] = seen.get(n, 0) + 1
-                header.append(n if seen[n] == 1 else f"{n} ({seen[n]})")
-            w.writerow(header)
-            conv = {"yes": "1", "no": "0", "skip": ""} if numeric else {"yes": "yes", "no": "no", "skip": "skip"}
-            for d in sorted(entries):
-                day = entries[d]
-                w.writerow([d] + [conv.get(day.get(i["id"], ""), "") for i in items])
-            fname = f"daily-tracker{'-numeric' if numeric else ''}-{date.today().isoformat()}.csv"
-            return self.send(200, buf.getvalue().encode("utf-8"), "text/csv; charset=utf-8",
-                             {"Content-Disposition": f'attachment; filename="{fname}"'})
+        if what == "sync":
+            return self.json(sync_status(uid))
 
-        self.json({"error": "not found"}, 404)
+        # export.csv
+        numeric = q.get("numeric", ["0"])[0] == "1"
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["date"] + gsheets.column_names(items))
+        conv = {"yes": "1", "no": "0", "skip": ""} if numeric else {"yes": "yes", "no": "no", "skip": "skip"}
+        for d in sorted(entries):
+            day = entries[d]
+            w.writerow([d] + [conv.get(day.get(i["id"], ""), "") for i in items])
+        who = re.sub(r"[^A-Za-z0-9_-]+", "-", get_user(uid)["name"]).strip("-").lower() or "me"
+        fname = f"daily-tracker-{who}{'-numeric' if numeric else ''}-{date.today().isoformat()}.csv"
+        return self.send(200, buf.getvalue().encode("utf-8"), "text/csv; charset=utf-8",
+                         {"Content-Disposition": f'attachment; filename="{fname}"'})
 
     # ----- POST -----
     def _post(self):
         p = urlparse(self.path).path
         b = self.body()
 
-        if p == "/api/items":
+        # people
+        if p == "/api/users":
+            with LOCK:
+                users = load(USERS_F, [])
+                av = str(b.get("avatar") or "").strip()[:8] or random.choice(AVATARS)
+                user = {"id": uuid.uuid4().hex[:10], "name": clean_name(b.get("name")), "avatar": av,
+                        "created": date.today().isoformat()}
+                users.append(user)
+                os.makedirs(udir(user["id"]), exist_ok=True)
+                store(USERS_F, users)
+            return self.json(public_user(user))
+
+        m = re.match(rf"^/api/users/({ID_RE})$", p)
+        if m:
+            with LOCK:
+                users = load(USERS_F, [])
+                user = next((x for x in users if x["id"] == m.group(1)), None)
+                if not user:
+                    raise LookupError("no such person")
+                if "name" in b:
+                    user["name"] = clean_name(b["name"])
+                if "avatar" in b:
+                    user["avatar"] = str(b["avatar"]).strip()[:8] or user.get("avatar", "")
+                store(USERS_F, users)
+            return self.json(public_user(user))
+
+        m = re.match(rf"^/api/u/({ID_RE})/(.+)$", p)
+        if not m:
+            return self.json({"error": "not found"}, 404)
+        uid, rest = m.groups()
+        get_user(uid)
+        items_f, entries_f = ufile(uid, "items"), ufile(uid, "entries")
+
+        if rest == "items":
             name = str(b.get("name", "")).strip()[:60]
             emoji = str(b.get("emoji", "")).strip()[:8]
             d = valid_date(b.get("date"))
             if not name:
                 raise ValueError("name required")
             with LOCK:
-                items = load(ITEMS_F, [])
+                items = load(items_f, [])
                 item = {"id": uuid.uuid4().hex[:10], "name": name, "emoji": emoji, "start": d, "end": None}
                 items.append(item)
-                store(ITEMS_F, items)
+                store(items_f, items)
             return self.json(item)
 
-        m = re.match(r"^/api/items/([0-9a-f]+)/(archive|restore|move|rename)$", p)
+        m = re.match(rf"^items/({ID_RE})/(archive|restore|move|rename)$", rest)
         if m:
             iid, action = m.groups()
             with LOCK:
-                items = load(ITEMS_F, [])
+                items = load(items_f, [])
                 idx = next((k for k, i in enumerate(items) if i["id"] == iid), None)
                 if idx is None:
-                    return self.json({"error": "no such item"}, 404)
+                    raise LookupError("no such goal")
                 it = items[idx]
                 if action == "archive":
                     it["end"] = valid_date(b.get("date"))
@@ -225,28 +400,64 @@ class Handler(BaseHTTPRequestHandler):
                     step = -1 if int(b.get("dir", 1)) < 0 else 1
                     j = idx + step
                     while 0 <= j < len(items) and items[j].get("end"):
-                        j += step  # hop over retired items
+                        j += step  # hop over retired goals
                     if 0 <= j < len(items):
                         items[idx], items[j] = items[j], items[idx]
-                store(ITEMS_F, items)
+                store(items_f, items)
+            if action == "rename":
+                start_sync(uid)  # refresh the sheet's header
             return self.json({"ok": True})
 
-        if p == "/api/save":
+        if rest == "save":
             d = valid_date(b.get("date"))
             answers = b.get("answers") or {}
             if not isinstance(answers, dict):
                 raise ValueError("answers must be an object")
             with LOCK:
-                items = load(ITEMS_F, [])
+                items = load(items_f, [])
                 ok_ids = {i["id"] for i in items if active(i, d)}
                 clean = {k: v for k, v in answers.items() if k in ok_ids and v in ANSWERS}
-                entries = load(ENTRIES_F, {})
+                entries = load(entries_f, {})
                 day = entries.setdefault(d, {})
                 for k, v in clean.items():
                     if day.get(k) != "yes":  # a saved "yes" is final for the day
                         day[k] = v
-                store(ENTRIES_F, entries)
-            return self.json({"ok": True, "saved": day})
+                store(entries_f, entries)
+            syncing = start_sync(uid)
+            return self.json({"ok": True, "saved": day, "syncing": syncing})
+
+        if rest == "sheet":
+            if not SHEETS.available:
+                raise ValueError("Google Sheets isn't set up on the server: " + SHEETS.reason)
+            url = str(b.get("url") or "").strip()
+            if not url:  # disconnect
+                with LOCK:
+                    users = load(USERS_F, [])
+                    for x in users:
+                        if x["id"] == uid:
+                            x.pop("sheet_key", None)
+                            x.pop("sheet_title", None)
+                    store(USERS_F, users)
+                return self.json({"ok": True, "sheet": None})
+            key = gsheets.parse_key(url)
+            try:
+                sh, _ = SHEETS.worksheet(key)  # proves access, creates the tab
+            except Exception as e:  # noqa: BLE001
+                return self.json({"error": SHEETS.friendly(e)}, 400)
+            with LOCK:
+                users = load(USERS_F, [])
+                for x in users:
+                    if x["id"] == uid:
+                        x["sheet_key"], x["sheet_title"] = key, sh.title
+                store(USERS_F, users)
+            start_sync(uid)
+            return self.json({"ok": True, "sheet": public_user(get_user(uid))["sheet"]})
+
+        if rest == "sync":
+            started = start_sync(uid)
+            if not started:
+                raise ValueError("No Google Sheet connected.")
+            return self.json(sync_status(uid))
 
         self.json({"error": "not found"}, 404)
 
@@ -263,14 +474,22 @@ def lan_ip():
 
 
 def main():
+    global SHEETS
     ap = argparse.ArgumentParser(description="Daily Tracker LAN server")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8080)
+    ap.add_argument("--credentials", default=os.environ.get(
+        "GOOGLE_APPLICATION_CREDENTIALS", os.path.join(DATA, "service_account.json")),
+        help="service account key JSON for Google Sheets sync")
     a = ap.parse_args()
     os.makedirs(DATA, exist_ok=True)
+    migrate_single_user()
+    SHEETS = gsheets.Sheets(a.credentials)
     srv = ThreadingHTTPServer((a.host, a.port), Handler)
+    sync_line = (f"on; share sheets with {SHEETS.email}" if SHEETS.available else f"off ({SHEETS.reason})")
     print(f"Daily Tracker running.\n  On this computer: http://localhost:{a.port}\n"
-          f"  On your phone:    http://{lan_ip()}:{a.port}\n  Data folder:      {DATA}\nCtrl+C to stop.")
+          f"  On your phone:    http://{lan_ip()}:{a.port}\n  Data folder:      {DATA}\n"
+          f"  Google Sheets:    {sync_line}\nCtrl+C to stop.")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

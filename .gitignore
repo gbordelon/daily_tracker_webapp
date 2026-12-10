@@ -18,3 +18,7 @@ Thumbs.db
 .vscode/
 *.swp
 *~
+
+# Google credentials (never commit)
+service_account*.json
+*credentials*.json

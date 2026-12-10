@@ -186,6 +186,41 @@ nav a.on svg{animation:hop .5s cubic-bezier(.3,1.6,.5,1)}
 .view-enter{animation:viewin .35s ease backwards}
 @keyframes viewin{from{opacity:0;transform:translateY(10px)}}
 
+/* people */
+.who{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;background:#fff;border-radius:18px;padding:6px 8px;box-shadow:0 3px 10px rgba(140,116,232,.15);max-width:76px}
+.who .av{font-size:26px;line-height:1}
+.who .nm{font-size:11px;font-weight:800;color:var(--muted);max-width:60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who:active{transform:scale(.94)}
+.who[hidden]{display:none}
+.people{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px;margin-bottom:16px}
+.person{position:relative;background:#fff;border-radius:22px;padding:18px 8px 14px;text-align:center;box-shadow:0 4px 0 #efe8ff;transition:transform .15s}
+.person:active{transform:scale(.95)}
+.person .av{font-size:52px;display:block;line-height:1.1;animation:wob 3s ease-in-out infinite}
+.person:nth-child(2n) .av{animation-delay:-1.2s}
+.person .nm{font-weight:800;font-size:17px;margin-top:6px;overflow-wrap:anywhere}
+.person.me{box-shadow:0 0 0 3px var(--accent),0 4px 0 #efe8ff}
+.person .edit{position:absolute;top:6px;right:6px}
+.person.add{border:3px dashed #e2d8ff;box-shadow:none;background:rgba(255,255,255,.6);color:var(--accent-d)}
+.person.add .av{animation:none}
+.card2{background:#fff;border-radius:22px;padding:16px;margin-top:18px}
+.card2 h3{margin:0 0 6px;font-size:18px;font-weight:800;display:flex;align-items:center;gap:8px}
+.card2 p{margin:0 0 10px;font-size:14px;font-weight:600;color:var(--muted);line-height:1.45}
+.card2 ol{margin:0 0 12px;padding-left:20px;font-size:14px;font-weight:600;line-height:1.5}
+.copy{display:flex;gap:6px;margin:6px 0 10px}
+.copy input{flex:1;min-width:0;border:2px solid #ece5ff;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:700;background:#faf8ff}
+.copy button{background:var(--accent);color:#fff;font-weight:800;border-radius:12px;padding:0 12px;font-size:14px}
+.sbtn{border-radius:16px;padding:12px 14px;font-weight:900;font-size:16px;background:var(--yes);color:#1f6b4f;box-shadow:0 4px 0 var(--yes-d);width:100%}
+.sbtn:active{transform:translateY(3px);box-shadow:0 1px 0 var(--yes-d)}
+.sbtn[disabled]{opacity:.6}
+.sbtn.ghost{background:#f6f2ff;color:var(--accent-d);box-shadow:0 4px 0 #e3dafc;margin-top:10px}
+.syncline{display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:800;color:var(--muted);margin:14px 0 0;min-height:22px;text-align:center}
+.syncline.ok{color:var(--yes-d)} .syncline.err{color:var(--no-d)}
+.spin{width:16px;height:16px;border-radius:50%;border:3px solid #e6defa;border-top-color:var(--accent-d);animation:spin .8s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.pill{display:inline-block;font-size:12px;font-weight:800;border-radius:99px;padding:2px 9px;background:#eafaf3;color:var(--yes-d)}
+.pill.off{background:#f3f0f8;color:var(--muted)}
+.sheetlink{color:var(--accent-d);font-weight:800;overflow-wrap:anywhere}
+
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
@@ -212,6 +247,7 @@ nav a.on svg{animation:hop .5s cubic-bezier(.3,1.6,.5,1)}
       <div class="date" id="dateStr"></div>
       <div class="bubble" id="bubble">Hi!</div>
     </div>
+    <button class="who" id="whoBtn" hidden aria-label="Switch person"><span class="av" id="whoAv"></span><span class="nm" id="whoNm"></span></button>
   </header>
   <section id="view"></section>
 </main>
@@ -256,8 +292,28 @@ const LINES = {
 };
 
 /* ---------- state ---------- */
-const S = { date: todayStr(), items: [], saved: {}, draft: { answers: {}, order: [] }, justSaved: false, busy: false, emoji: "🌱" };
-const draftKey = () => "dt:draft:" + S.date;
+const S = { date: todayStr(), items: [], saved: {}, draft: { answers: {}, order: [] }, justSaved: false, busy: false, emoji: "🌱",
+  user: null, users: [], avatars: [], sheetsCfg: { available: false } };
+const draftKey = () => `dt:draft:${S.user && S.user.id}:${S.date}`;
+const U = path => `/api/u/${S.user.id}${path}`;
+function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
+function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }
+async function loadUsers() {
+  const d = await api("/api/users");
+  S.users = d.users; S.avatars = d.avatars; S.sheetsCfg = d.sheets;
+  const id = S.user ? S.user.id : lsGet("dt:user");
+  S.user = S.users.find(u => u.id === id) || null;
+  if (!S.user && S.users.length === 1 && !lsGet("dt:picked")) S.user = S.users[0];
+  showWho();
+}
+function showWho() {
+  const b = $("#whoBtn");
+  b.hidden = !S.user;
+  if (S.user) { $("#whoAv").textContent = S.user.avatar || "🙂"; $("#whoNm").textContent = S.user.name; }
+}
+function chooseUser(u) {
+  S.user = u; lsSet("dt:user", u.id); lsSet("dt:picked", "1"); S.justSaved = false; showWho();
+}
 function loadDraft() {
   let d = null;
   try { d = JSON.parse(sessionStorage.getItem(draftKey())); } catch {}
@@ -278,7 +334,8 @@ async function api(path, opts = {}) {
 }
 
 async function refresh() {
-  const d = await api("/api/state?date=" + S.date);
+  if (!S.user) return;
+  const d = await api(U("/state?date=" + S.date));
   S.items = d.items; S.saved = d.saved || {};
   loadDraft();
   const pend = new Set(pending().map(i => i.id));
@@ -382,10 +439,12 @@ function toast(msg, err = false) {
 }
 
 /* ---------- router ---------- */
-const routes = { today: renderToday, items: renderItems, export: renderExport };
+const routes = { today: renderToday, items: renderItems, export: renderExport, who: renderWho };
 let curRoute = "";
 async function route() {
-  const r = location.hash.replace(/^#\/?/, "") || "today";
+  let r = location.hash.replace(/^#\/?/, "") || "today";
+  try { await loadUsers(); } catch (e) { return offline(e); }
+  if (!S.user && r !== "who") { location.replace("#/who"); return; }
   const fn = routes[r] || renderToday;
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.r === r));
   const changed = r !== curRoute; curRoute = r;
@@ -552,7 +611,8 @@ function renderReview() {
 async function save() {
   const btn = $("#save"); btn.disabled = true; btn.textContent = "Saving…";
   try {
-    await api("/api/save", { method: "POST", body: { date: S.date, answers: S.draft.answers } });
+    const res = await api(U("/save"), { method: "POST", body: { date: S.date, answers: S.draft.answers } });
+    S.syncing = !!res.syncing;
   } catch (e) {
     btn.disabled = false; btn.textContent = "Save today";
     toast("Couldn't save. Is the server running?", true); mood("no");
@@ -575,7 +635,9 @@ function renderSaved() {
       <p class="lede">These will be asked again if you open the app later today:</p>
       <ul class="rows stagger">${rows}</ul>
       <button class="big alt" id="again">Answer them now</button>
+      ${S.user.sheet ? '<div class="syncline" id="syncLine"></div>' : ""}
     </div>`);
+  if (S.user.sheet) watchSync();
   v.querySelectorAll(".stagger>*").forEach((el, k) => el.style.animationDelay = k * 55 + "ms");
   $("#again", v).onclick = () => { S.justSaved = false; renderToday(); };
   mood("cheer"); say("Saved! Great job today!");
@@ -591,7 +653,9 @@ function renderAllDone() {
       <p class="lede">Every single goal. Look at you.</p>
       <ul class="rows stagger">${rows}</ul>
       <a class="big alt" href="#/items">Add another goal</a>
+      ${S.user.sheet ? '<div class="syncline" id="syncLine"></div>' : ""}
     </div>`);
+  if (S.user.sheet) watchSync();
   v.querySelectorAll(".stagger>*").forEach((el, k) => el.style.animationDelay = k * 55 + "ms");
   mood("cheer"); say(first ? "PERFECT DAY!" : "All done. Rest up!");
   if (first) setTimeout(() => confetti.rain(220), 300);
@@ -601,7 +665,7 @@ function renderAllDone() {
 /* ---------- GOALS ---------- */
 async function renderItems() {
   let data;
-  try { data = await api("/api/items?date=" + S.date); } catch (e) { return offline(e); }
+  try { data = await api(U("/items?date=" + S.date)); } catch (e) { return offline(e); }
   const act = data.items.filter(i => i.active), old = data.items.filter(i => !i.active);
   const row = (i, k, n) => `<li class="row" data-id="${esc(i.id)}">
       <span class="e">${esc(i.emoji || "✿")}</span>
@@ -641,7 +705,7 @@ async function renderItems() {
     const name = $("#newName", v).value.trim();
     if (!name) { $("#newName", v).focus(); say("Give it a name!"); mood("skip"); return; }
     try {
-      await api("/api/items", { method: "POST", body: { name, emoji: S.emoji, date: S.date } });
+      await api(U("/items"), { method: "POST", body: { name, emoji: S.emoji, date: S.date } });
     } catch (err) { return toast("Couldn't add: " + err.message, true); }
     const r = $("#emojiBtn", v).getBoundingClientRect();
     confetti.burst(r.left + r.width / 2, r.top + r.height / 2, 30, true);
@@ -657,7 +721,7 @@ async function renderItems() {
       return;
     }
     const body = act === "archive" ? { date: S.date } : act === "up" ? { dir: -1 } : act === "down" ? { dir: 1 } : {};
-    const path = `/api/items/${id}/${act === "up" || act === "down" ? "move" : act}`;
+    const path = U(`/items/${id}/${act === "up" || act === "down" ? "move" : act}`);
     try { await api(path, { method: "POST", body }); } catch (err) { return toast(err.message, true); }
     if (act === "archive") { li.classList.add("leaving"); say("Retired. History kept!"); await new Promise(r => setTimeout(r, 300)); }
     if (act === "restore") { mood("yes"); say("Welcome back!"); }
@@ -666,30 +730,214 @@ async function renderItems() {
   if (!act.length) say("What should we track?");
 }
 
-/* ---------- EXPORT ---------- */
+/* ---------- EXPORT + GOOGLE SHEET ---------- */
 async function renderExport() {
-  let data;
-  try { data = await api("/api/items?date=" + S.date); } catch (e) { return offline(e); }
+  let data, sync = null;
+  try {
+    data = await api(U("/items?date=" + S.date));
+    if (S.sheetsCfg.available) sync = await api(U("/sync"));
+  } catch (e) { return offline(e); }
   const s = data.stats;
-  setView(`<div class="panel">
+  const v = setView(`<div class="panel">
       <h2 class="title">Export</h2>
-      <p class="lede">Grab your data for Google Sheets.</p>
+      <p class="lede">Your data, ${esc(S.user.name)}.</p>
       <div class="stats stagger">
         <div class="stat"><b>${s.days}</b><span>days saved</span></div>
         <div class="stat"><b>${s.yes || 0}</b><span>yeses</span></div>
         <div class="stat"><b>${data.items.length}</b><span>goals</span></div>
       </div>
-      <a class="big" href="/export.csv?numeric=1" download>Download numeric CSV</a>
-      <a class="big alt" href="/export.csv" download>Download yes/no/skip CSV</a>
-      <ol class="how">
-        <li><b>Numeric</b> uses 1 = yes, 0 = no, blank = skip. Best for charts and averages.</li>
-        <li>In Google Sheets: <code>File → Import → Upload</code>, choose the CSV.</li>
-        <li>Pick <code>Replace current sheet</code> to refresh an existing sheet with new data.</li>
-        <li>One row per day, one column per goal (retired goals included).</li>
-      </ol>
+      <div id="sheetCard"></div>
+      <div class="card2">
+        <h3>CSV download</h3>
+        <p>One row per day, one column per goal. Numeric uses 1 = yes, 0 = no, blank = skip.</p>
+        <a class="big" href="${U("/export.csv?numeric=1")}" download>Numeric CSV</a>
+        <a class="big alt" href="${U("/export.csv")}" download>yes/no/skip CSV</a>
+        <p style="margin-top:14px">Google Sheets: <b>File → Import → Upload</b>, then "Replace current sheet".</p>
+      </div>
     </div>`);
-  document.querySelectorAll(".stagger>*").forEach((el, k) => el.style.animationDelay = k * 80 + "ms");
+  v.querySelectorAll(".stagger>*").forEach((el, k) => el.style.animationDelay = k * 80 + "ms");
+  renderSheetCard(sync);
   say(s.days ? `${s.days} day${s.days === 1 ? "" : "s"} of data!` : "Nothing saved yet.");
+}
+
+function copyBox(text) {
+  return `<div class="copy"><input readonly value="${esc(text)}"><button type="button" class="cp">Copy</button></div>`;
+}
+function wireCopy(root) {
+  root.querySelectorAll(".copy").forEach(c => {
+    const inp = $("input", c);
+    const go = async () => {
+      inp.focus(); inp.select(); inp.setSelectionRange(0, 9999);
+      let ok = false;
+      try { await navigator.clipboard.writeText(inp.value); ok = true; } catch {}
+      if (!ok) { try { ok = document.execCommand("copy"); } catch {} }
+      toast(ok ? "Copied!" : "Selected. Long-press to copy.");
+    };
+    $("button", c).onclick = go; inp.onclick = go;
+  });
+}
+
+function renderSheetCard(sync) {
+  const box = $("#sheetCard");
+  if (!box) return;
+  const cfg = S.sheetsCfg;
+  if (!cfg.available) {
+    box.innerHTML = `<div class="card2"><h3>Google Sheet <span class="pill off">off</span></h3>
+      <p>Syncing to Google Sheets isn't set up on the server yet (${esc(cfg.reason || "")}). The README explains the one-time setup.</p></div>`;
+    return;
+  }
+  const sh = S.user.sheet;
+  if (!sh) {
+    box.innerHTML = `<div class="card2"><h3>Google Sheet <span class="pill off">not connected</span></h3>
+      <ol>
+        <li>Create a new Google Sheet in your Drive.</li>
+        <li>Tap <b>Share</b> and add this address as <b>Editor</b>:</li>
+      </ol>
+      ${copyBox(cfg.email)}
+      <ol start="3"><li>Copy the sheet's link and paste it here:</li></ol>
+      <form class="add" id="sheetForm" autocomplete="off">
+        <input id="sheetUrl" placeholder="https://docs.google.com/spreadsheets/d/…" inputmode="url">
+        <button class="go" type="submit">Connect</button>
+      </form>
+      <p>Your days are then sent automatically every time you save.</p></div>`;
+    wireCopy(box);
+    $("#sheetForm").onsubmit = async e => {
+      e.preventDefault();
+      const btn = $("#sheetForm .go"); btn.disabled = true; btn.textContent = "…";
+      try {
+        const r = await api(U("/sheet"), { method: "POST", body: { url: $("#sheetUrl").value } });
+        S.user.sheet = r.sheet;
+        mood("cheer"); say("Connected! Sending your days…");
+        const rr = btn.getBoundingClientRect(); confetti.burst(rr.left + rr.width / 2, rr.top, 40);
+        renderSheetCard(await api(U("/sync")));
+        watchSync();
+      } catch (err) {
+        btn.disabled = false; btn.textContent = "Connect";
+        toast(err.message, true); mood("no"); say("Hmm, can't open that sheet.");
+      }
+    };
+    return;
+  }
+  box.innerHTML = `<div class="card2"><h3>Google Sheet <span class="pill">connected</span></h3>
+      <p><a class="sheetlink" href="${esc(sh.url)}" target="_blank" rel="noopener">${esc(sh.title || "Open sheet")}</a>, tab "Daily Tracker"</p>
+      <p id="unsent">${sync ? (sync.unsent ? `${sync.unsent} day${sync.unsent === 1 ? "" : "s"} waiting to send.` : "Everything has been sent.") : ""}</p>
+      <button class="sbtn" id="syncNow">Sync now</button>
+      <div class="syncline" id="syncLine"></div>
+      <details><summary>Change or disconnect</summary>
+        <p style="margin-top:8px">The sheet must be shared with:</p>${copyBox(S.sheetsCfg.email)}
+        <form class="add" id="sheetForm" autocomplete="off">
+          <input id="sheetUrl" placeholder="New sheet link" inputmode="url"><button class="go" type="submit">Switch</button>
+        </form>
+        <button class="sbtn ghost" id="disconnect">Disconnect</button>
+      </details></div>`;
+  wireCopy(box);
+  paintSync(sync);
+  $("#syncNow").onclick = async () => {
+    try { paintSync(await api(U("/sync"), { method: "POST" })); watchSync(); say("Off it goes!"); mood("yes"); }
+    catch (err) { toast(err.message, true); }
+  };
+  $("#sheetForm").onsubmit = async e => {
+    e.preventDefault();
+    try {
+      const r = await api(U("/sheet"), { method: "POST", body: { url: $("#sheetUrl").value } });
+      S.user.sheet = r.sheet; toast("Switched!"); renderSheetCard(await api(U("/sync"))); watchSync();
+    } catch (err) { toast(err.message, true); }
+  };
+  $("#disconnect").onclick = async () => {
+    const b = $("#disconnect");
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Tap again to disconnect"; return; }
+    try { await api(U("/sheet"), { method: "POST", body: { url: "" } }); S.user.sheet = null; renderSheetCard(null); say("Disconnected."); }
+    catch (err) { toast(err.message, true); }
+  };
+}
+
+function ago(iso) {
+  if (!iso) return "";
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(iso).toLocaleDateString();
+}
+function paintSync(st) {
+  const el = $("#syncLine");
+  if (!el || !st) return;
+  if (st.running) { el.className = "syncline"; el.innerHTML = '<span class="spin"></span>Sending to Google Sheet…'; }
+  else if (st.last && !st.last.ok) { el.className = "syncline err"; el.textContent = st.last.message; }
+  else if (st.last) { el.className = "syncline ok"; el.textContent = `${st.last.message} (${ago(st.last.at)})`; }
+  else { el.className = "syncline"; el.textContent = ""; }
+  const u = $("#unsent");
+  if (u && !st.running) u.textContent = st.unsent ? `${st.unsent} day${st.unsent === 1 ? "" : "s"} waiting to send.` : "Everything has been sent.";
+  const b = $("#syncNow"); if (b) b.disabled = !!st.running;
+}
+let syncWatch = 0;
+async function watchSync() {
+  const me = ++syncWatch, uid = S.user.id;
+  for (let i = 0; i < 60 && me === syncWatch && S.user && S.user.id === uid; i++) {
+    let st;
+    try { st = await api(U("/sync")); } catch { return; }
+    paintSync(st);
+    if (!st.running && i > 0) {
+      if (st.last && st.last.ok && st.last.message !== "Already up to date.") say("Sheet updated!");
+      if (st.last && !st.last.ok) mood("no");
+      return;
+    }
+    if (!$("#syncLine")) return;
+    await new Promise(r => setTimeout(r, i < 1 ? 300 : 1200));
+  }
+}
+
+/* ---------- WHO (people) ---------- */
+function renderWho() {
+  const tiles = S.users.map(u => `<button class="person${S.user && S.user.id === u.id ? " me" : ""}" data-id="${esc(u.id)}">
+      <span class="ib edit" data-edit="${esc(u.id)}" aria-label="Edit">✎</span>
+      <span class="av">${esc(u.avatar || "🙂")}</span><div class="nm">${esc(u.name)}</div></button>`).join("");
+  const v = setView(`<div class="panel">
+      <h2 class="title">Who's checking in?</h2>
+      <p class="lede">Each person has their own goals and sheet.</p>
+      <div class="people stagger">${tiles}
+        <button class="person add" id="addPerson"><span class="av">＋</span><div class="nm">Add person</div></button>
+      </div>
+      <div id="personForm"></div>
+    </div>`);
+  v.querySelectorAll(".stagger>*").forEach((el, k) => el.style.animationDelay = k * 60 + "ms");
+  v.querySelectorAll(".person[data-id]").forEach(t => t.onclick = e => {
+    const u = S.users.find(x => x.id === t.dataset.id);
+    if (e.target.closest("[data-edit]")) return personForm(u);
+    chooseUser(u);
+    const r = t.getBoundingClientRect(); confetti.burst(r.left + r.width / 2, r.top + r.height / 3, 24, true);
+    mood("yes"); say(`Hi, ${u.name}!`);
+    setTimeout(() => { location.hash = "#/today"; }, 350);
+  });
+  $("#addPerson", v).onclick = () => personForm(null);
+  say(S.users.length ? "Who's there?" : "Hi! Who are you?");
+  if (!S.users.length) personForm(null);
+}
+
+function personForm(u) {
+  let av = u ? u.avatar : S.avatars[S.users.length % S.avatars.length];
+  const box = $("#personForm");
+  box.innerHTML = `<div class="card2">
+      <h3>${u ? "Edit person" : "New person"}</h3>
+      <form class="add" id="pf" autocomplete="off">
+        <button type="button" class="emoji-btn" id="pfAv">${esc(av)}</button>
+        <input id="pfName" maxlength="40" placeholder="Name" value="${u ? esc(u.name) : ""}">
+        <button class="go" type="submit">${u ? "Save" : "Add"}</button>
+      </form>
+      <div class="emojis" id="pfAvs" hidden>${S.avatars.map(a => `<button type="button">${a}</button>`).join("")}</div>
+    </div>`;
+  box.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
+  $("#pfAv").onclick = () => { const g = $("#pfAvs"); g.hidden = !g.hidden; };
+  $("#pfAvs").querySelectorAll("button").forEach(b => b.onclick = () => { av = b.textContent; $("#pfAv").textContent = av; $("#pfAvs").hidden = true; });
+  $("#pfName").focus();
+  $("#pf").onsubmit = async e => {
+    e.preventDefault();
+    const name = $("#pfName").value.trim();
+    if (!name) { say("What's your name?"); mood("skip"); return; }
+    try {
+      const saved = u ? await api(`/api/users/${u.id}`, { method: "POST", body: { name, avatar: av } })
+                      : await api("/api/users", { method: "POST", body: { name, avatar: av } });
+      if (!u) { chooseUser(saved); location.hash = "#/items"; say(`Welcome, ${name}! Add a goal.`); mood("cheer"); return; }
+      await loadUsers(); renderWho(); say("Updated!");
+    } catch (err) { toast(err.message, true); }
+  };
 }
 
 /* ---------- boot ---------- */
@@ -705,6 +953,7 @@ function checkRollover() {
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkRollover(); });
 addEventListener("pageshow", e => { if (e.persisted) checkRollover(); });
 addEventListener("hashchange", route);
+$("#whoBtn").onclick = () => { location.hash = "#/who"; };
 setHeader();
 say(greet());
 route();

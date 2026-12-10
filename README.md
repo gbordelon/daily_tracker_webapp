@@ -1,13 +1,16 @@
 # Daily Tracker
 
-A cute, phone-friendly daily goal tracker that runs on your LAN. Python 3.8+ only, with no packages to install.
+A cute, phone-friendly daily goal tracker that runs on your LAN, for one or more people. Each person can also have their days sent automatically to a Google Sheet in their own Drive.
 
 ## Run
 
 ```
-python3 server.py              # port 8080
-python3 server.py --port 9000  # another port
+pip install -r requirements.txt   # only needed for Google Sheets sync
+python3 server.py                 # port 8080
+python3 server.py --port 9000     # another port
 ```
+
+The core app needs Python 3.8+ and nothing else. `gspread` and `google-auth` are only needed for Google Sheets sync.
 
 The console prints the phone URL (for example `http://192.168.1.20:8080`). Open it on your phone. Both devices must be on the same Wi-Fi. In Safari, use Share > Add to Home Screen to open it like an app.
 
@@ -15,19 +18,76 @@ If the phone cannot connect, allow Python through the computer's firewall on tha
 
 ## Use
 
-1. **Today**: one card per goal with Yes, Skip and No. Swipe right for yes, left for no, up for skip. Undo is available.
-2. When every goal has an answer, review the list, tap any answer to change it, and press **Save today**. Answers go to disk only at this point.
-3. Answers before saving are kept in the browser tab's session storage. Back/forward, switching tabs in the app, or a reload do not lose them.
-4. If you open the app again later that day, only goals saved as No or Skip are asked again. A saved Yes is final for that day.
-5. **Goals**: add a goal (name and icon). It is asked from today onward. Reorder with the arrows. Retiring a goal stops it from being asked and keeps its history.
-6. **Export**: download a CSV with one row per day and one column per goal.
-   1. Numeric: 1 = yes, 0 = no, blank = skip or not tracked. Use this for charts.
-   2. Text: yes / no / skip.
-   3. In Google Sheets: File > Import > Upload. To update an existing sheet, choose "Replace current sheet".
+1. **People**: on first visit, pick or add a person (name and avatar). The choice is remembered on that phone. Tap the avatar in the top-right corner to switch. Each person has their own goals, answers and Google Sheet. There is no password, which suits a trusted home network.
+2. **Today**: one card per goal with Yes, Skip and No. Swipe right for yes, left for no, up for skip. Undo is available.
+3. When every goal has an answer, review the list, tap any answer to change it, and press **Save today**. Answers go to disk only at this point. If a Google Sheet is connected, unsent days are sent right away.
+4. Answers before saving are kept in the browser tab's session storage. Back/forward, switching tabs in the app, or a reload do not lose them.
+5. If you open the app again later that day, only goals saved as No or Skip are asked again. A saved Yes is final for that day.
+6. **Goals**: add a goal (name and icon). It is asked from today onward. Reorder with the arrows. Retiring a goal stops it from being asked and keeps its history.
+7. **Export**: connect a Google Sheet or download a CSV.
+
+## Google Sheets sync (one-time setup)
+
+The server uses a Google **service account**, which is a robot Google account. Each person shares a Sheet with it. Phone-based Google sign-in is not used because Google does not allow sign-in redirects to LAN addresses such as `192.168.x.x`.
+
+### Server owner, once
+
+1. Open the Google Cloud Console (console.cloud.google.com) and create a project (any name).
+2. In **APIs & Services > Library**, enable the **Google Sheets API**. The Drive API is not needed.
+3. In **IAM & Admin > Service Accounts**, create a service account. It needs no roles.
+4. Open the service account, go to **Keys > Add key > Create new key > JSON**, and download the file.
+5. Save the file as `data/service_account.json`. To keep it somewhere else, start the server with `--credentials /path/key.json` or set `GOOGLE_APPLICATION_CREDENTIALS`.
+6. Restart the server. The console shows `Google Sheets: on; share sheets with ...@....iam.gserviceaccount.com`.
+
+Keep the key file private. `.gitignore` already excludes it.
+
+### Each person
+
+1. Create a new Google Sheet in your own Drive.
+2. Share it with the service account email as **Editor**. The app's Export tab shows the email with a Copy button.
+3. Paste the Sheet's link into the Export tab and tap **Connect**.
+
+Your past days are sent right away, and new days are sent every time you save. **Sync now** retries manually, for example after the server was offline.
+
+### What gets written
+
+1. The tracker writes to a tab named **Daily Tracker**. It creates the tab if needed. Other tabs, such as charts or pivot tables, are not touched.
+2. Row 1 holds `date` and then one column per goal. Each later row holds one day: 1 = yes, 0 = no, blank = skip or not tracked. Dates are real date cells, so charts work directly.
+3. "Unsent" means any day whose answers differ from what was last sent:
+   1. A new day is appended as a new row.
+   2. A day already in the sheet (for example a skip that later became a yes) is updated in place. Only the goal cells change, so columns or formulas you add yourself are kept.
+4. A new goal adds a column. Renaming a goal renames its column header.
+5. Connecting a different Sheet sends all days to it again.
+
+## CSV export
+
+Each download has one row per day and one column per goal. There are two versions:
+
+1. Numeric: 1 = yes, 0 = no, blank = skip.
+2. Text: yes / no / skip.
+
+To load a CSV into Google Sheets: File > Import > Upload, then "Replace current sheet".
 
 ## Data
 
-`data/items.json` holds the goals and `data/entries.json` holds the answers for each day. Writes are atomic. To back up, copy the `data` folder. Use the `TRACKER_DATA=/some/path` environment variable to store data somewhere else.
+| File | Contents |
+| --- | --- |
+| `data/users.json` | People, and the Sheet each one is connected to |
+| `data/users/<id>/items.json` | That person's goals |
+| `data/users/<id>/entries.json` | That person's answers by day |
+| `data/users/<id>/sync.json` | What was last sent to their Sheet |
+
+Writes are atomic. To back up, copy the `data` folder. Use the `TRACKER_DATA=/some/path` environment variable to store data somewhere else.
+
+Upgrading from the single-user version: on first start, existing `data/items.json` and `data/entries.json` move into a profile named "Me". It can be renamed with the pencil icon on the people screen.
+
+## Tests
+
+```
+python3 -m unittest discover -s tests
+```
+
+The sync logic is tested against an in-memory fake worksheet, so the tests need no Google account or network.
 
 ## Run at boot (Linux, optional)
 
@@ -49,7 +109,7 @@ On macOS or Windows, a login item or Task Scheduler entry that runs `python3 ser
 
 ## Notes
 
-The app uses the phone's date, so a day starts at local midnight. There is no login, which is fine on a home network. Do not expose the port to the internet.
+The app uses the phone's date, so a day starts at local midnight. There are no passwords, which is fine on a home network. Do not expose the port to the internet.
 
 ## License
 
