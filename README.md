@@ -212,12 +212,20 @@ There is no password. In its place:
 
 Anyone already on your Wi-Fi can open the page, restart the tracker and read its log. That suits a home network. If you need more than that, narrow `--admin-allow`.
 
-**Certificate**: the page uses a self-signed certificate created by `setup.sh` (`tls/`, not committed to git). The browser warns the first time:
+**Certificate**: the page uses a self-signed certificate created by `setup.sh` (`tls/`, not committed to git). It follows Apple's rules for TLS certificates: valid for 800 days (Apple allows at most 825) and marked for server use. Without these, Safari on iPhone shows the warning but its "Visit Website" button does nothing. Re-running `setup.sh` replaces the certificate automatically when it:
 
-1. On iPhone, tap **Show Details**, then **visit this website**.
+1. is from an earlier version of this script,
+2. expires within 30 days, or
+3. doesn't cover the computer's current IP address or `<hostname>.local`.
+
+`sudo ./setup.sh --new-cert` forces a new one.
+
+The browser warns the first time:
+
+1. On iPhone, tap **Show Details**, then **visit this website**, then **Visit Website** in the box that appears.
 2. In Chrome, tap **Advanced**, then **Proceed**.
 
-If the computer's IP address changes, run `sudo ./setup.sh --new-cert`.
+**Opening it by name**: phones find `https://<hostname>.local:8081/` (for example `raspberrypi.local`) only if the computer runs `avahi-daemon` (`sudo apt install avahi-daemon`). A bare hostname without `.local` won't resolve on a phone. The IP address always works. A DHCP reservation in your router keeps that address from changing.
 
 Other options: `--admin-port 8443` uses a different port. `--no-admin` leaves the page out, or removes it. `--uninstall` removes both services and the sudo rule.
 

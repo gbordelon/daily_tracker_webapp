@@ -11,6 +11,8 @@
 #   sudo ./setup.sh --admin-allow 192.168.86.0/24   networks allowed to open the admin page
 #                                      (default: all private LAN ranges)
 #   sudo ./setup.sh --new-cert         make a new HTTPS certificate for the admin page
+#                                      (also done automatically when it is old, expiring,
+#                                      or no longer matches this computer's address)
 #   sudo ./setup.sh --no-admin         don't install the admin page (removes it if present)
 #
 # The service:
@@ -51,7 +53,7 @@ say()  { printf '\033[1;35m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 run()  { if (( DRY_RUN )); then printf '  [dry-run] %s\n' "$*"; else "$@"; fi; }
-usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while (( $# )); do
   case "$1" in
@@ -226,16 +228,41 @@ if (( ADMIN )); then
   getent group "$JOURNAL_GROUP" >/dev/null || JOURNAL_GROUP=adm
 
   # 1. Self-signed certificate for HTTPS, covering this machine's names and addresses.
+  #    iOS/macOS refuse (with no way to click through) TLS certificates that last more than
+  #    825 days or lack the serverAuth extended key usage, so we stay well inside both.
   TLS_DIR="$APP_DIR/tls"
-  if (( NEW_CERT )) || [[ ! -s "$TLS_DIR/cert.pem" || ! -s "$TLS_DIR/key.pem" ]]; then
-    HOST="$(hostname)"
-    SAN="DNS:${HOST},DNS:${HOST}.local,DNS:localhost,IP:127.0.0.1"
-    for ip in $(hostname -I 2>/dev/null); do SAN="${SAN},IP:${ip}"; done
-    say "Creating a self-signed HTTPS certificate (${SAN})"
+  CERT_DAYS=800
+  HOST="$(hostname)"
+  SAN="DNS:${HOST},DNS:${HOST}.local,DNS:localhost,IP:127.0.0.1"
+  for ip in $(hostname -I 2>/dev/null); do SAN="${SAN},IP:${ip}"; done
+  # cert_problem: prints why the current certificate must be replaced (nothing if it's fine)
+  cert_problem() {
+    local c="$TLS_DIR/cert.pem" start end days ext ip
+    [[ -s "$c" && -s "$TLS_DIR/key.pem" ]] || { echo "none yet"; return; }
+    openssl x509 -in "$c" -noout -checkend $((30 * 86400)) >/dev/null 2>&1 || { echo "expires within 30 days"; return; }
+    start="$(date -d "$(openssl x509 -in "$c" -noout -startdate | cut -d= -f2)" +%s 2>/dev/null || echo 0)"
+    end="$(date -d "$(openssl x509 -in "$c" -noout -enddate | cut -d= -f2)" +%s 2>/dev/null || echo 0)"
+    days=$(( (end - start) / 86400 ))
+    (( days > 0 && days <= 825 )) || { echo "valid for ${days} days; Apple devices allow at most 825"; return; }
+    ext="$(openssl x509 -in "$c" -noout -text 2>/dev/null)"
+    grep -q "TLS Web Server Authentication" <<<"$ext" || { echo "missing serverAuth extended key usage (Apple devices require it)"; return; }
+    for ip in $(hostname -I 2>/dev/null); do
+      grep -q "IP Address:${ip}\b" <<<"$ext" || { echo "doesn't cover this computer's address ${ip}"; return; }
+    done
+    grep -q "DNS:${HOST}.local" <<<"$ext" || { echo "doesn't cover ${HOST}.local"; return; }
+  }
+  why="$(cert_problem)"
+  (( NEW_CERT )) && why="--new-cert"
+  if [[ -n "$why" ]]; then
+    say "Creating a self-signed HTTPS certificate (${why}): ${SAN}"
     as_user mkdir -p "$TLS_DIR"
     run chmod 700 "$TLS_DIR"
-    as_user openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 \
-      -subj "/CN=Daily Tracker admin (${HOST})" -addext "subjectAltName=${SAN}" \
+    as_user openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days "$CERT_DAYS" \
+      -subj "/CN=Daily Tracker admin (${HOST})" \
+      -addext "subjectAltName=${SAN}" \
+      -addext "basicConstraints=critical,CA:FALSE" \
+      -addext "keyUsage=critical,digitalSignature,keyEncipherment" \
+      -addext "extendedKeyUsage=serverAuth" \
       -keyout "$TLS_DIR/key.pem" -out "$TLS_DIR/cert.pem"
     run chmod 600 "$TLS_DIR/key.pem"
   fi
@@ -336,8 +363,12 @@ EOF
 if (( ADMIN )); then
   cat <<EOF
   Admin page:      https://${IP:-<this-computer-ip>}:${ADMIN_PORT}/   (accept the certificate warning once)
+                   https://$(hostname).local:${ADMIN_PORT}/   (by name; needs avahi-daemon)
   Admin log:       journalctl -u ${ADMIN_SERVICE} -f
 EOF
+fi
+if ! systemctl is-active --quiet avahi-daemon 2>/dev/null; then
+  warn "avahi-daemon isn't running, so phones can't find this computer as $(hostname).local. Use the IP address, or: sudo apt install avahi-daemon"
 fi
 if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
   warn "ufw firewall is active. To allow phones on your network: sudo ufw allow ${PORT}/tcp$( (( ADMIN )) && echo " && sudo ufw allow ${ADMIN_PORT}/tcp")"
