@@ -6,7 +6,12 @@
 #   sudo ./setup.sh --user alice       run the service as this user (default: whoever ran sudo)
 #   sudo ./setup.sh --credentials /path/service_account.json   Google Sheets key elsewhere
 #   ./setup.sh --dry-run               show what would be done, change nothing
-#   sudo ./setup.sh --uninstall        stop and remove the service (keeps data, logs, venv)
+#   sudo ./setup.sh --uninstall        stop and remove both services (keeps data, logs, venv)
+#   sudo ./setup.sh --admin-port 8443  admin page on another port (default 8081)
+#   sudo ./setup.sh --admin-allow 192.168.86.0/24   networks allowed to open the admin page
+#                                      (default: all private LAN ranges)
+#   sudo ./setup.sh --new-cert         make a new HTTPS certificate for the admin page
+#   sudo ./setup.sh --no-admin         don't install the admin page (removes it if present)
 #
 # The service:
 #   1. runs from <repo>/.venv with packages from requirements.txt
@@ -16,7 +21,13 @@
 #      sends while its /healthz endpoint answers
 #   5. logs to the journal (journalctl -u daily-tracker) and to <repo>/logs/daily-tracker.log
 #      (rotated at 1 MB, 5 files kept)
-# Re-running the script is safe: it updates the venv and the unit, then restarts.
+#
+# The admin page (daily-tracker-admin.service, https://<this-computer>:8081/):
+#   1. reloads systemd, restarts the tracker and confirms the restart, and shows its log
+#   2. has no password: only devices on the allowed networks can open it, and it can run
+#      nothing but those fixed commands (a sudoers rule allows exactly two systemctl commands)
+#   3. uses a self-signed certificate, so the browser warns once; accept it to continue
+# Re-running the script is safe: it updates the venv and the units, then restarts.
 set -euo pipefail
 
 SERVICE=daily-tracker
@@ -27,13 +38,20 @@ CREDENTIALS=""
 DRY_RUN=0
 UNINSTALL=0
 UNIT_PATH="/etc/systemd/system/${SERVICE}.service"
+ADMIN_SERVICE="${SERVICE}-admin"
+ADMIN_UNIT_PATH="/etc/systemd/system/${ADMIN_SERVICE}.service"
+SUDOERS_PATH="/etc/sudoers.d/${ADMIN_SERVICE}"
+ADMIN=1
+ADMIN_PORT=8081
+ADMIN_ALLOW="127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fe80::/10,fc00::/7"
+NEW_CERT=0
 ORIG_ARGS=("$@")
 
 say()  { printf '\033[1;35m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 run()  { if (( DRY_RUN )); then printf '  [dry-run] %s\n' "$*"; else "$@"; fi; }
-usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while (( $# )); do
   case "$1" in
@@ -42,6 +60,10 @@ while (( $# )); do
     --credentials) CREDENTIALS="${2:?--credentials needs a path}"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
+    --admin-port) ADMIN_PORT="${2:?--admin-port needs a number}"; shift 2 ;;
+    --admin-allow) ADMIN_ALLOW="${2:?--admin-allow needs networks, e.g. 192.168.86.0/24}"; shift 2 ;;
+    --new-cert) NEW_CERT=1; shift ;;
+    --no-admin) ADMIN=0; shift ;;
     -h|--help) usage 0 ;;
     *) warn "unknown option: $1"; usage 1 ;;
   esac
@@ -49,6 +71,11 @@ done
 
 if ! [[ "$PORT" =~ ^[0-9]+$ ]] || (( PORT < 1 || PORT > 65535 )); then die "invalid port: $PORT"; fi
 (( PORT >= 1024 )) || die "ports below 1024 need extra privileges; pick 1024 or higher"
+if ! [[ "$ADMIN_PORT" =~ ^[0-9]+$ ]] || (( ADMIN_PORT < 1024 || ADMIN_PORT > 65535 )); then
+  die "invalid admin port: $ADMIN_PORT (use 1024-65535)"
+fi
+(( ADMIN_PORT != PORT )) || die "the admin page needs a different port than the tracker"
+[[ "$ADMIN_ALLOW" =~ ^[0-9A-Fa-f:./,]+$ ]] || die "--admin-allow takes networks like 192.168.86.0/24,10.0.0.5/32"
 
 # ---------- preflight ----------
 command -v systemctl >/dev/null || die "systemctl not found; this script needs a systemd-based Linux"
@@ -62,9 +89,10 @@ fi
 
 # ---------- uninstall ----------
 if (( UNINSTALL )); then
-  say "Removing ${SERVICE} service"
+  say "Removing ${SERVICE} and ${ADMIN_SERVICE} services"
+  run systemctl disable --now "$ADMIN_SERVICE" 2>/dev/null || true
   run systemctl disable --now "$SERVICE" 2>/dev/null || true
-  run rm -f "$UNIT_PATH"
+  run rm -f "$UNIT_PATH" "$ADMIN_UNIT_PATH" "$SUDOERS_PATH"
   run systemctl daemon-reload
   say "Done. Data (${APP_DIR}/data), logs and .venv were left in place."
   exit 0
@@ -147,19 +175,22 @@ WantedBy=multi-user.target
 EOF
 )"
 
-say "Writing ${UNIT_PATH}"
-if (( DRY_RUN )); then
-  printf '%s\n' "$UNIT" | sed 's/^/  | /'
-else
+# install_unit NAME CONTENT: check with systemd-analyze, then install to /etc/systemd/system
+install_unit() {
+  local name="$1" content="$2" path="/etc/systemd/system/$1.service"
+  say "Writing ${path}"
+  if (( DRY_RUN )); then printf '%s\n' "$content" | sed 's/^/  | /'; return; fi
+  local tmpd out
   tmpd="$(mktemp -d)"
-  printf '%s\n' "$UNIT" > "${tmpd}/${SERVICE}.service"
+  printf '%s\n' "$content" > "${tmpd}/${name}.service"
   if command -v systemd-analyze >/dev/null; then
-    out="$(systemd-analyze verify "${tmpd}/${SERVICE}.service" 2>&1 | grep -F "${SERVICE}.service" || true)"
+    out="$(systemd-analyze verify "${tmpd}/${name}.service" 2>&1 | grep -F "${name}.service" || true)"
     [[ -z "$out" ]] || warn "systemd-analyze says: ${out}"
   fi
-  install -m 644 "${tmpd}/${SERVICE}.service" "$UNIT_PATH"
+  install -m 644 "${tmpd}/${name}.service" "$path"
   rm -rf "$tmpd"
-fi
+}
+install_unit "$SERVICE" "$UNIT"
 
 # ---------- start ----------
 say "Enabling start on boot and (re)starting the service"
@@ -182,6 +213,113 @@ if (( ! DRY_RUN )); then
   fi
 fi
 
+# ---------- admin page ----------
+if (( ADMIN )); then
+  SYSTEMCTL="$(command -v systemctl)"
+  JOURNALCTL="$(command -v journalctl || true)"
+  SUDO_BIN="$(command -v sudo || true)"
+  [[ -n "$JOURNALCTL" ]] || die "journalctl not found"
+  [[ -n "$SUDO_BIN" ]] || die "sudo is needed for the admin page (sudo apt install sudo), or pass --no-admin"
+  command -v visudo >/dev/null || die "visudo not found (it comes with sudo)"
+  command -v openssl >/dev/null || die "openssl is needed for the admin page's certificate (sudo apt install openssl)"
+  JOURNAL_GROUP=systemd-journal
+  getent group "$JOURNAL_GROUP" >/dev/null || JOURNAL_GROUP=adm
+
+  # 1. Self-signed certificate for HTTPS, covering this machine's names and addresses.
+  TLS_DIR="$APP_DIR/tls"
+  if (( NEW_CERT )) || [[ ! -s "$TLS_DIR/cert.pem" || ! -s "$TLS_DIR/key.pem" ]]; then
+    HOST="$(hostname)"
+    SAN="DNS:${HOST},DNS:${HOST}.local,DNS:localhost,IP:127.0.0.1"
+    for ip in $(hostname -I 2>/dev/null); do SAN="${SAN},IP:${ip}"; done
+    say "Creating a self-signed HTTPS certificate (${SAN})"
+    as_user mkdir -p "$TLS_DIR"
+    run chmod 700 "$TLS_DIR"
+    as_user openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 3650 \
+      -subj "/CN=Daily Tracker admin (${HOST})" -addext "subjectAltName=${SAN}" \
+      -keyout "$TLS_DIR/key.pem" -out "$TLS_DIR/cert.pem"
+    run chmod 600 "$TLS_DIR/key.pem"
+  fi
+
+  # 2. sudoers: exactly two commands, no password, nothing else.
+  SUDOERS="$(cat <<EOF
+# Installed by ${APP_DIR}/setup.sh for ${ADMIN_SERVICE}. Re-run that script instead of editing.
+# Lets the admin page reload systemd and restart the tracker without a password. Nothing else.
+Defaults:${RUN_USER} !requiretty
+${RUN_USER} ALL=(root) NOPASSWD: ${SYSTEMCTL} daemon-reload, ${SYSTEMCTL} restart ${SERVICE}.service
+EOF
+)"
+  say "Writing ${SUDOERS_PATH}"
+  if (( DRY_RUN )); then
+    printf '%s\n' "$SUDOERS" | sed 's/^/  | /'
+  else
+    tmps="$(mktemp)"
+    printf '%s\n' "$SUDOERS" > "$tmps"
+    visudo -cf "$tmps" >/dev/null || { rm -f "$tmps"; die "the generated sudoers rule did not validate"; }
+    install -m 440 -o root -g root "$tmps" "$SUDOERS_PATH"
+    rm -f "$tmps"
+  fi
+
+  # 3. The admin service. It must not use NoNewPrivileges, because it calls sudo.
+  ADMIN_UNIT="$(cat <<EOF
+# Installed by ${APP_DIR}/setup.sh. Re-run that script instead of editing this file.
+[Unit]
+Description=Daily Tracker admin page (HTTPS)
+Documentation=file://${APP_DIR}/README.md
+After=network-online.target ${SERVICE}.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=${RUN_USER}
+Group=${RUN_GROUP}
+# Lets it read the tracker's journal.
+SupplementaryGroups=${JOURNAL_GROUP}
+WorkingDirectory=${APP_DIR}
+Environment=PYTHONUNBUFFERED=1
+ExecStart=${VENV}/bin/python ${APP_DIR}/admin.py --port ${ADMIN_PORT} --cert ${TLS_DIR}/cert.pem --key ${TLS_DIR}/key.pem --unit ${SERVICE}.service --tracker-port ${PORT} --allow ${ADMIN_ALLOW} --systemctl ${SYSTEMCTL} --journalctl ${JOURNALCTL} --sudo ${SUDO_BIN}
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=${ADMIN_SERVICE}
+PrivateTmp=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
+EOF
+)"
+  install_unit "$ADMIN_SERVICE" "$ADMIN_UNIT"
+  run systemctl daemon-reload
+  run systemctl enable --quiet "$ADMIN_SERVICE"
+  run systemctl restart "$ADMIN_SERVICE"
+
+  if (( ! DRY_RUN )); then
+    ok=0
+    for _ in $(seq 1 15); do
+      if systemctl is-active --quiet "$ADMIN_SERVICE" && "$VENV/bin/python" -c "import ssl,sys,urllib.request; urllib.request.urlopen(sys.argv[1], timeout=2, context=ssl._create_unverified_context())" \
+           "https://127.0.0.1:${ADMIN_PORT}/api/status" >/dev/null 2>&1; then
+        ok=1; break
+      fi
+      sleep 1
+    done
+    if (( ! ok )); then
+      systemctl --no-pager --lines=30 status "$ADMIN_SERVICE" || true
+      die "the admin page did not come up; see: journalctl -u ${ADMIN_SERVICE} -n 100"
+    fi
+    sudo -u "$RUN_USER" -- "$SUDO_BIN" -n -l "$SYSTEMCTL" restart "${SERVICE}.service" >/dev/null 2>&1 \
+      || warn "sudo doesn't list the restart rule for ${RUN_USER}; the Restart button may fail"
+  fi
+else
+  if [[ -f "$ADMIN_UNIT_PATH" || -f "$SUDOERS_PATH" ]]; then
+    say "Removing the admin page (--no-admin)"
+    run systemctl disable --now "$ADMIN_SERVICE" 2>/dev/null || true
+    run rm -f "$ADMIN_UNIT_PATH" "$SUDOERS_PATH"
+    run systemctl daemon-reload
+  fi
+fi
+
 if (( DRY_RUN )); then say "Dry run finished; nothing was changed."; exit 0; fi
 
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
@@ -195,6 +333,12 @@ cat <<EOF
   Update the app:  git pull && sudo ./setup.sh
   Remove:          sudo ./setup.sh --uninstall
 EOF
+if (( ADMIN )); then
+  cat <<EOF
+  Admin page:      https://${IP:-<this-computer-ip>}:${ADMIN_PORT}/   (accept the certificate warning once)
+  Admin log:       journalctl -u ${ADMIN_SERVICE} -f
+EOF
+fi
 if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
-  warn "ufw firewall is active. To allow phones on your network: sudo ufw allow ${PORT}/tcp"
+  warn "ufw firewall is active. To allow phones on your network: sudo ufw allow ${PORT}/tcp$( (( ADMIN )) && echo " && sudo ufw allow ${ADMIN_PORT}/tcp")"
 fi

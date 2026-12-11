@@ -195,6 +195,35 @@ What it sets up:
 
 To update the app, run `git pull && sudo ./setup.sh`. Re-running the script is safe.
 
+### Admin page (restart and logs from your browser)
+
+`setup.sh` also installs `daily-tracker-admin.service`, a small HTTPS page at `https://<this-computer>:8081/` (for example `https://192.168.86.32:8081/`). It shows:
+
+1. **Status**: running or not, PID, start time, automatic restarts, and whether the tracker answers its health check. It refreshes every few seconds.
+2. **Buttons**:
+   1. **Reload & restart** runs `systemctl daemon-reload` and then `systemctl restart daily-tracker.service`.
+   2. **systemctl daemon-reload** and **Restart tracker** run one each.
+   3. After a restart, the page waits for a new PID that is running and answering, and then says "Restarted ✓ PID old → new". Otherwise it says what's wrong.
+3. **Log**: the tracker's journal (`journalctl -u daily-tracker.service`), following live. **More lines** shows more history.
+
+There is no password. In its place:
+
+1. **Network**: only devices on private home-network addresses can open the page. To limit it further, use for example `sudo ./setup.sh --admin-allow 192.168.86.0/24`, or a single phone with `--admin-allow 192.168.86.45/32`.
+2. **Fixed commands**: the page can run only the commands above, and nothing typed into it reaches a command line. Its sudo rule (`/etc/sudoers.d/daily-tracker-admin`) allows exactly `systemctl daemon-reload` and `systemctl restart daily-tracker.service`. Any other command, such as `stop`, another service or a shell, is refused.
+3. **Other websites**: actions need a request that only the page itself can send, so a website open in your browser can't press the buttons for you.
+4. **Pacing**: one action at a time, with a 3-second pause between actions.
+
+Anyone already on your Wi-Fi can open the page, restart the tracker and read its log. That suits a home network. If you need more than that, narrow `--admin-allow`.
+
+**Certificate**: the page uses a self-signed certificate created by `setup.sh` (`tls/`, not committed to git). The browser warns the first time:
+
+1. On iPhone, tap **Show Details**, then **visit this website**.
+2. In Chrome, tap **Advanced**, then **Proceed**.
+
+If the computer's IP address changes, run `sudo ./setup.sh --new-cert`.
+
+Other options: `--admin-port 8443` uses a different port. `--no-admin` leaves the page out, or removes it. `--uninstall` removes both services and the sudo rule.
+
 Needs Python 3.8+ with the venv module. On Debian, Ubuntu or Raspberry Pi OS, install it with `sudo apt install python3-venv`. If the `ufw` firewall is on, the script prints the command that lets phones connect.
 
 ## Notes
