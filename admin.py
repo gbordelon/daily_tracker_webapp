@@ -6,8 +6,7 @@
 Installed and started by `sudo ./setup.sh` as daily-tracker-admin.service.
 
 What it can do (nothing else, and nothing typed in the page reaches a command line):
-  1. sudo -n systemctl daemon-reload
-  2. sudo -n systemctl restart daily-tracker.service
+  1. one button: sudo -n systemctl daemon-reload, then sudo -n systemctl restart daily-tracker.service
   3. journalctl -u daily-tracker.service   (read access via the systemd-journal group)
   4. systemctl show daily-tracker.service  (status; needs no privileges)
 
@@ -99,9 +98,8 @@ def logs(lines, since=None):
     return {"lines": out.splitlines()[-lines:], "code": code, "hint": hint}
 
 
+# One action: reload systemd's unit files, then restart the tracker.
 ACTIONS = {
-    "daemon-reload": [("daemon-reload",)],
-    "restart": [("restart", "UNIT")],
     "reload-restart": [("daemon-reload",), ("restart", "UNIT")],
 }
 
@@ -295,9 +293,8 @@ canvas{position:fixed;inset:0;pointer-events:none;width:100%;height:100%}
   <div class="card">
     <div class="btns">
       <button class="b go" id="rr">Reload &amp; restart</button>
-      <button class="b alt" data-a="daemon-reload">systemctl daemon-reload</button>
-      <button class="b alt" data-a="restart">Restart tracker</button>
     </div>
+    <p class="sub" style="margin:12px 2px 0;font-size:13px">Runs <code>systemctl daemon-reload</code>, then <code>systemctl restart</code>, and checks the tracker comes back.</p>
     <div class="verdict" id="verdict"></div>
   </div>
   <div class="card">
@@ -356,14 +353,11 @@ function verdict(cls, html) { const v = $("#verdict"); v.className = "verdict sh
 async function run(a) {
   if (busy) return; busy = true;
   document.querySelectorAll(".b").forEach(b => b.disabled = true);
-  verdict("wait", a === "daemon-reload" ? "Reloading systemd…" : "Restarting… watching for the new process.");
+  verdict("wait", "Reloading systemd and restarting… watching for the new process.");
   const { code, body } = await act(a).catch(e => ({ code: 0, body: { error: String(e) } }));
   if (code !== 200 || !body.ok) {
     const steps = (body.steps || []).map(s => `$ ${s.cmd}  (exit ${s.code})\n${s.output}`).join("\n");
     verdict("bad", `${esc(body.error || "That didn't work.")}${body.hint ? "<br>" + esc(body.hint) : ""}${steps ? `<pre>${esc(steps)}</pre>` : ""}`);
-  } else if (a === "daemon-reload") {
-    verdict("ok", "systemd reloaded its unit files ✓");
-    burst(20);
   } else {
     // Verify: new PID, active, and the tracker answering /healthz.
     const before = body.before, t0 = Date.now();
@@ -385,7 +379,6 @@ async function run(a) {
 }
 
 $("#rr").onclick = () => run("reload-restart");
-document.querySelectorAll("[data-a]").forEach(b => b.onclick = () => run(b.dataset.a));
 $("#follow").onclick = () => { follow = !follow; $("#follow").classList.toggle("on", follow); $("#follow").textContent = follow ? "Live" : "Paused"; };
 $("#more").onclick = () => { lines = Math.min(lines * 2, 2000); $("#more").textContent = lines + " lines"; refresh(); };
 
