@@ -221,6 +221,75 @@ nav a.on svg{animation:hop .5s cubic-bezier(.3,1.6,.5,1)}
 .pill.off{background:#f3f0f8;color:var(--muted)}
 .sheetlink{color:var(--accent-d);font-weight:800;overflow-wrap:anywhere}
 
+/* ---------- question trees ---------- */
+.tree{text-align:left;margin-top:4px}
+.node{margin-top:14px}
+.node .nq{font-weight:800;font-size:16px;margin:0 0 8px}
+.follow{margin-top:12px;padding:2px 0 2px 14px;border-left:4px solid #ece5ff;border-radius:2px}
+.follow.d3{border-left-color:#ffe3ec}
+.grow{animation:grow .45s cubic-bezier(.3,1.4,.5,1) backwards}
+@keyframes grow{from{opacity:0;transform:translateY(-8px) scale(.97);max-height:0}to{max-height:900px}}
+.yn{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pill{display:flex;align-items:center;justify-content:center;gap:6px;border-radius:18px;padding:12px 8px;font-weight:800;font-size:16px;background:#f6f2ff;color:var(--ink);box-shadow:0 4px 0 #e8e0fb;transition:transform .08s,box-shadow .08s,background .2s}
+.pill svg{width:22px;height:22px;stroke:currentColor;stroke-width:3.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.pill:active{transform:translateY(3px);box-shadow:0 1px 0 #e8e0fb}
+.pill.yes.sel{background:var(--yes);color:#1f6b4f;box-shadow:0 4px 0 var(--yes-d)}
+.pill.no.sel{background:var(--no);color:#8a2c48;box-shadow:0 4px 0 var(--no-d)}
+.opts{display:flex;flex-wrap:wrap;gap:8px}
+.opt{border-radius:16px;padding:10px 14px;font-weight:800;font-size:15px;background:#f6f2ff;box-shadow:0 3px 0 #e8e0fb;transition:transform .12s,background .2s}
+.opt:active{transform:scale(.94)}
+.opt.sel{background:var(--accent);color:#fff;box-shadow:0 3px 0 var(--accent-d)}
+.opt.multi.sel{background:var(--yes);color:#1f6b4f;box-shadow:0 3px 0 var(--yes-d)}
+.opt.none.sel{background:#e9e4f3;color:var(--ink);box-shadow:0 3px 0 #d8d0ea}
+.opt .num{opacity:.6;font-size:12px;margin-left:4px}
+.check-row{display:flex;align-items:center;gap:8px;padding:6px 0}
+.check-row .lbl{flex:1;font-weight:700}
+.tick{width:42px;height:38px;border-radius:12px;display:grid;place-items:center;background:#f6f2ff;box-shadow:0 3px 0 #e8e0fb}
+.tick svg{width:20px;height:20px;stroke:currentColor;stroke-width:3.5;fill:none;stroke-linecap:round}
+.tick.yes.sel{background:var(--yes);color:#1f6b4f}
+.tick.no.sel{background:var(--no);color:#8a2c48}
+.tree-actions{display:grid;grid-template-columns:1fr 1.6fr;gap:10px;margin-top:20px}
+.tree-actions.solo{grid-template-columns:1fr}
+.b.small{flex-direction:row;justify-content:center;padding:13px 8px;font-size:17px}
+.b[disabled]{opacity:.45;filter:saturate(.5)}
+.summ{font-size:12px;color:var(--muted);font-weight:700;margin-top:2px;overflow-wrap:anywhere}
+.badge{display:inline-block;font-size:11px;font-weight:800;border-radius:99px;padding:1px 8px;background:#f3eeff;color:var(--accent-d);margin-left:6px;vertical-align:1px}
+
+/* ---------- editor ---------- */
+.ed-label{font-weight:800;font-size:14px;color:var(--muted);margin:18px 2px 8px;text-transform:uppercase;letter-spacing:.5px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{flex:1 1 auto;border-radius:14px;padding:9px 10px;font-weight:800;font-size:14px;background:#fff;box-shadow:0 3px 0 #ece5ff;white-space:nowrap}
+.seg button.sel{background:var(--accent);color:#fff;box-shadow:0 3px 0 var(--accent-d)}
+.seg-hint{font-size:13px;color:var(--muted);font-weight:600;margin:8px 2px 0}
+.ed-node{background:#fff;border-radius:18px;padding:12px;margin-top:10px;box-shadow:0 2px 0 #f0eafe}
+.ed-node.d2{border-left:5px solid #d9ccff}
+.ed-node.d3{border-left:5px solid #ffd1dc}
+.ed-node .ed-node{background:#fcfaff}
+.ed-head{display:flex;gap:6px;align-items:center;margin-bottom:8px}
+.ed-head select{flex:1;min-width:0;border:2px solid #ece5ff;border-radius:12px;padding:8px;font:inherit;font-weight:800;background:#fff;color:var(--ink)}
+.ed-in{width:100%;border:2px solid #ece5ff;border-radius:12px;padding:10px 12px;font-size:16px;font-weight:700;outline:none;background:#fff}
+.ed-in:focus{border-color:var(--accent)}
+.ed-opt{display:flex;gap:6px;align-items:center;margin-top:6px}
+.ed-opt .ed-in{flex:1;min-width:0}
+.ed-opt .ed-num{width:64px;flex:none;text-align:center}
+.ed-add{display:block;width:100%;margin-top:8px;border:2px dashed #e2d8ff;border-radius:14px;padding:9px;font-weight:800;color:var(--accent-d);background:transparent}
+.ed-slot{margin-top:10px}
+.ed-slot>.ed-k{font-weight:800;font-size:13px}
+.ed-slot>.ed-k.yes{color:var(--yes-d)} .ed-slot>.ed-k.no{color:var(--no-d)}
+.ed-max{font-size:12px;color:var(--muted);font-weight:700;margin-top:4px}
+.tog{display:flex;align-items:center;gap:12px;background:#fff;border-radius:16px;padding:12px;margin-top:8px;font-weight:700}
+.tog span{flex:1}
+.tog small{display:block;color:var(--muted);font-weight:600}
+.sw{position:relative;width:50px;height:30px;border-radius:99px;background:#e6defa;flex:none;transition:background .2s}
+.sw::after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.15);transition:transform .25s cubic-bezier(.3,1.6,.5,1)}
+.sw.on{background:var(--yes-d)} .sw.on::after{transform:translateX(20px)}
+.ed-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:22px}
+.ed-actions .big{margin:0}
+.warnbox{background:#fff4d6;color:#7a5a06;border-radius:14px;padding:10px 12px;font-size:13px;font-weight:700;margin-top:10px}
+.modal{position:fixed;inset:0;background:rgba(74,63,92,.35);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);z-index:15;display:flex;align-items:flex-start;justify-content:center;padding:calc(30px + env(safe-area-inset-top)) 16px 30px;overflow:auto;animation:viewin .25s ease}
+.modal .card{width:100%;max-width:440px}
+.modal .tag{position:absolute;top:12px;left:14px;font-size:11px;font-weight:900;letter-spacing:1px;color:var(--accent-d);background:#f3eeff;border-radius:99px;padding:3px 9px}
+
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
@@ -254,7 +323,7 @@ nav a.on svg{animation:hop .5s cubic-bezier(.3,1.6,.5,1)}
 
 <nav>
   <a href="#/today" data-r="today"><svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/></svg>Today</a>
-  <a href="#/items" data-r="items"><svg viewBox="0 0 24 24"><path d="M12 21c-5-3-8-7-8-11a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 4-3 8-8 11z"/></svg>Goals</a>
+  <a href="#/items" data-r="items"><svg viewBox="0 0 24 24"><path d="M12 21c-5-3-8-7-8-11a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 4-3 8-8 11z"/></svg>Prompts</a>
   <a href="#/export" data-r="export"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Export</a>
 </nav>
 
@@ -281,6 +350,7 @@ const ICON = {
   down: '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',
   x: '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>',
   back: '<svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-2"/></svg>',
+  pen: '<svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16l-1 4zM14 6l3 3"/></svg>',
 };
 const LABEL = { yes: "Yes", no: "No", skip: "Skip" };
 const EMOJIS = ["🌱","💧","📚","🏃","🧘","🍎","🦷","💊","🛏️","✍️","🎸","🧹","☀️","🐾","💤","🥦","🚶","🎨","💻","🙏","🧠","💖","⭐","🌸"];
@@ -333,18 +403,6 @@ async function api(path, opts = {}) {
   return j;
 }
 
-async function refresh() {
-  if (!S.user) return;
-  const d = await api(U("/state?date=" + S.date));
-  S.items = d.items; S.saved = d.saved || {};
-  loadDraft();
-  const pend = new Set(pending().map(i => i.id));
-  for (const id of Object.keys(S.draft.answers)) if (!pend.has(id)) delete S.draft.answers[id];
-  S.draft.order = S.draft.order.filter(id => id in S.draft.answers);
-  saveDraft();
-}
-const pending = () => S.items.filter(i => S.saved[i.id] !== "yes");
-const unanswered = () => pending().filter(i => !(i.id in S.draft.answers));
 
 /* ---------- mascot ---------- */
 const MOUTH = {
@@ -445,11 +503,12 @@ async function route() {
   let r = location.hash.replace(/^#\/?/, "") || "today";
   try { await loadUsers(); } catch (e) { return offline(e); }
   if (!S.user && r !== "who") { location.replace("#/who"); return; }
-  const fn = routes[r] || renderToday;
-  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.r === r));
-  const changed = r !== curRoute; curRoute = r;
+  let fn = routes[r] || renderToday, arg, nav = r;
+  if (r === "new" || r.startsWith("edit/")) { fn = renderEditor; arg = r === "new" ? null : r.slice(5); nav = "items"; }
+  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.r === nav));
+  curRoute = r;
   try { await refresh(); } catch (e) { return offline(e); }
-  await fn(changed);
+  await fn(arg);
 }
 function setView(html, animate = true) {
   const v = $("#view");
@@ -464,33 +523,240 @@ function offline(e) {
   $("#retry").onclick = route; mood("no"); say("Hmm, where'd it go?");
 }
 
+/* ---------- prompt trees (same rules as core.py) ---------- */
+const TYPES = {
+  yesno: { label: "Yes / No", hint: "Did it happen? Yes or No can each lead to a follow-up." },
+  choice: { label: "Pick one", hint: "A scale or list. One answer. Choices can carry a number for charts." },
+  multi: { label: "Pick any", hint: "Select any number of options (or none)." },
+  checklist: { label: "Checklist", hint: "Several yes/no lines answered together." },
+  group: { label: "Group", hint: "Several questions asked one after another." },
+};
+const MAX_DEPTH = 3;
+const isSimple = it => it.node.type === "yesno" && !it.node.if_yes && !it.node.if_no;
+function* visibleNodes(node, ans) {
+  yield node;
+  if (node.type === "yesno") {
+    const a = ans[node.id];
+    const nxt = a === "yes" ? node.if_yes : a === "no" ? node.if_no : null;
+    if (nxt) yield* visibleNodes(nxt, ans);
+  }
+  for (const c of node.children || []) yield* visibleNodes(c, ans);
+}
+function validValue(node, v) {
+  if (node.type === "group" || v === undefined || v === null) return false;
+  if (v === "skip") return true;
+  const ids = (node.options || []).map(o => o.id);
+  switch (node.type) {
+    case "yesno": return v === "yes" || v === "no";
+    case "choice": return ids.includes(v);
+    case "multi": return Array.isArray(v) && v.every(x => ids.includes(x));
+    case "checklist": return v && typeof v === "object" && !Array.isArray(v) &&
+      ids.every(i => v[i] === "yes" || v[i] === "no");
+  }
+  return false;
+}
+function cleanAns(item, raw) {
+  const out = {};
+  for (const n of visibleNodes(item.node, raw || {}))
+    if (n.type !== "group" && validValue(n, (raw || {})[n.id])) out[n.id] = JSON.parse(JSON.stringify(raw[n.id]));
+  return out;
+}
+const answerable = (item, ans) => [...visibleNodes(item.node, ans)].filter(n => n.type !== "group");
+const isComplete = (item, ans) => answerable(item, ans).every(n => validValue(n, ans[n.id]));
+const hasSkip = (item, ans) => answerable(item, ans).some(n => ans[n.id] === "skip");
+/** One word for colours and stats: yes / no / skip / answered */
+function tone(item, ans) {
+  if (!ans || !Object.keys(ans).length) return "";
+  const r = ans[item.id];
+  if (r === "skip") return "skip";
+  if (item.node.type === "yesno") return hasSkip(item, ans) && r === "yes" ? "skip" : r;
+  return hasSkip(item, ans) ? "skip" : "answered";
+}
+/** Short text like "Yes · Run, Swim · Hard" */
+function summary(item, ans) {
+  if (!ans || !Object.keys(ans).length) return "";
+  const parts = [];
+  for (const n of visibleNodes(item.node, ans)) {
+    const v = ans[n.id];
+    if (n.type === "group" || v === undefined) continue;
+    if (v === "skip") { parts.push("skipped"); continue; }
+    const lab = id => ((n.options || []).find(o => o.id === id) || {}).label || "?";
+    if (n.type === "yesno") parts.push(v === "yes" ? "Yes" : "No");
+    else if (n.type === "choice") parts.push(lab(v));
+    else if (n.type === "multi") parts.push(v.length ? v.map(lab).join(", ") : "none");
+    else if (n.type === "checklist") {
+      const ids = n.options.map(o => o.id);
+      parts.push(`${ids.filter(i => v[i] === "yes").length}/${ids.length} done`);
+    }
+  }
+  const s = parts.join(" · ");
+  return s.length > 70 ? s.slice(0, 68) + "…" : s;
+}
+const TONE_LABEL = { yes: "Yes", no: "No", skip: "Skip", answered: "Done" };
+
+/* ---------- state from the server ---------- */
+async function refresh() {
+  if (!S.user) return;
+  const d = await api(U("/state?date=" + S.date));
+  S.items = d.items; S.saved = d.saved || {}; S.locked = new Set(d.locked || []);
+  loadDraft();
+  const pend = new Map(pending().map(i => [i.id, i]));
+  for (const id of Object.keys(S.draft.answers)) {
+    if (!pend.has(id)) { delete S.draft.answers[id]; continue; }
+    let a = S.draft.answers[id];
+    if (typeof a === "string") a = { [id]: a };  // drafts from earlier versions
+    a = cleanAns(pend.get(id), a);                // the prompt may have been edited
+    if (Object.keys(a).length) S.draft.answers[id] = a; else delete S.draft.answers[id];
+  }
+  S.draft.order = S.draft.order.filter(id => id in S.draft.answers);
+  saveDraft();
+}
+const pending = () => S.items.filter(i => !S.locked.has(i.id));
+const unanswered = () => pending().filter(i => !(i.id in S.draft.answers));
+
 /* ---------- TODAY ---------- */
-function renderToday(entering) {
+function renderToday() {
   if (!S.items.length) {
-    setView(`<div class="panel"><div class="trophy">🌱</div><h2 class="title">No goals yet</h2>
-      <p class="lede">Add a daily goal and I'll ask about it every day.</p>
-      <a class="big" href="#/items">Add a goal</a></div>`);
-    say("Let's plant a goal!"); return;
+    setView(`<div class="panel"><div class="trophy">🌱</div><h2 class="title">Nothing to ask yet</h2>
+      <p class="lede">Add a prompt and I'll ask about it every day.</p>
+      <a class="big" href="#/items">Add a prompt</a></div>`);
+    say("Let's plant something!"); return;
   }
   if (!pending().length) return renderAllDone();
   if (S.justSaved) return renderSaved();
   const un = unanswered();
-  if (un.length) return renderCard(un[0], entering ? "pop-in" : "pop-in");
+  if (un.length) return renderCard(un[0], S.cardAnim || "pop-in");
   renderReview();
 }
 
 function progressHTML(currentId) {
   const pend = pending();
-  const dots = pend.map(i => {
-    const a = S.draft.answers[i.id];
-    return `<b class="${a || ""}${i.id === currentId ? " now" : ""}"></b>`;
-  }).join("");
+  const dots = pend.map(i => `<b class="${tone(i, S.draft.answers[i.id]) === "answered" ? "yes" : tone(i, S.draft.answers[i.id])}${i.id === currentId ? " now" : ""}"></b>`).join("");
   const done = pend.length - unanswered().length;
   return `<div class="progress">${dots}</div><div class="count">${done} of ${pend.length} answered</div>`;
 }
 
-function renderCard(item, anim = "pop-in") {
+function earlierHTML(item) {
   const prev = S.saved[item.id];
+  return prev ? `<p class="earlier">Earlier today: ${esc(summary(item, prev) || "not yet")}</p>` : "";
+}
+
+/** Where a card starts: answers being changed, else what was saved earlier today (minus skips). */
+function startingAnswers(item) {
+  if (S.prefill && S.prefill[item.id]) { const p = S.prefill[item.id]; delete S.prefill[item.id]; return p; }
+  const prev = JSON.parse(JSON.stringify(S.saved[item.id] || {}));
+  for (const k of Object.keys(prev)) if (prev[k] === "skip") delete prev[k];
+  return prev;
+}
+
+function renderCard(item, anim = "pop-in") {
+  S.cardAnim = null;
+  if (isSimple(item)) return renderSimpleCard(item, anim);
+  const v = setView(`
+    ${progressHTML(item.id)}
+    <div class="stage">
+      <div class="card ${anim}" id="card">
+        <div class="emoji">${esc(item.emoji || "✿")}</div>
+        <h2>${esc(item.name)}</h2>
+        ${earlierHTML(item)}
+        <div class="tree" id="tree"></div>
+        <div class="tree-actions ${item.allow_skip ? "" : "solo"}">
+          ${item.allow_skip ? `<button class="b skip small" id="tskip">${ICON.skip}Skip</button>` : ""}
+          <button class="b yes small" id="tnext" disabled>${ICON.yes}Next</button>
+        </div>
+      </div>
+      <div class="sub"><button class="link" id="undo" ${S.draft.order.length ? "" : "hidden"}>Undo</button><span></span></div>
+    </div>`, false);
+  let ans = startingAnswers(item);
+  const next = $("#tnext", v);
+  mountTree($("#tree", v), item, ans, (a, done) => { ans = a; next.disabled = !done; });
+  next.onclick = () => finishTree(item, cleanAns(item, ans), next);
+  if ($("#tskip", v)) $("#tskip", v).onclick = () => {
+    const a = cleanAns(item, ans);
+    for (const n of answerable(item, a)) if (!(n.id in a)) a[n.id] = "skip";
+    finishTree(item, a, null);
+  };
+  $("#undo", v).onclick = undo;
+  if (!S.draft.order.length && !S.saved[item.id]) say(greet());
+}
+
+/** Draw a question tree into `box`; follow-ups grow in as answers reveal them. */
+function mountTree(box, item, ans, onChange) {
+  ans = JSON.parse(JSON.stringify(ans || {}));
+  let shown = new Set();
+  const draw = () => {
+    box.innerHTML = nodeHTML(item.node, ans, true, 1);
+    const now = new Set();
+    box.querySelectorAll(".node[data-node]").forEach(el => {
+      now.add(el.dataset.node);
+      if (shown.size && !shown.has(el.dataset.node)) el.classList.add("grow");
+    });
+    shown = now;
+    onChange(ans, isComplete(item, ans));
+  };
+  box.onclick = e => {
+    const b = e.target.closest("button[data-n]");
+    if (!b) return;
+    const id = b.dataset.n, kind = b.dataset.k, v = b.dataset.v;
+    if (kind === "multi") {
+      let cur = Array.isArray(ans[id]) ? ans[id] : [];
+      cur = v === "__none" ? [] : cur.includes(v) ? cur.filter(x => x !== v) : cur.concat(v);
+      ans[id] = cur;
+    } else if (kind === "check") {
+      const cur = ans[id] && typeof ans[id] === "object" && !Array.isArray(ans[id]) ? ans[id] : {};
+      cur[b.dataset.o] = v; ans[id] = cur;
+    } else {
+      ans[id] = v;
+    }
+    if (v === "yes") { const r = b.getBoundingClientRect(); confetti.burst(r.left + r.width / 2, r.top + r.height / 2, 10); }
+    buzz(6);
+    draw();
+  };
+  draw();
+}
+
+function nodeHTML(n, ans, root, depth) {
+  const q = root ? (n.type === "yesno" ? "Did you do it today?" : "") : n.label;
+  const v = ans[n.id];
+  let body = "";
+  if (n.type === "yesno") {
+    body = `<div class="yn">${["no", "yes"].map(x =>
+      `<button class="pill ${x}${v === x ? " sel" : ""}" data-n="${n.id}" data-v="${x}">${ICON[x]}${LABEL[x]}</button>`).join("")}</div>`;
+    const nxt = v === "yes" ? n.if_yes : v === "no" ? n.if_no : null;
+    if (nxt) body += `<div class="follow d${depth + 1}">${nodeHTML(nxt, ans, false, depth + 1)}</div>`;
+  } else if (n.type === "choice") {
+    body = `<div class="opts">${n.options.map(o => `<button class="opt${v === o.id ? " sel" : ""}" data-n="${n.id}" data-v="${o.id}">${esc(o.label)}${"value" in o ? `<span class="num">${esc(o.value)}</span>` : ""}</button>`).join("")}</div>`;
+  } else if (n.type === "multi") {
+    const cur = Array.isArray(v) ? v : null;
+    body = `<div class="opts">${n.options.map(o => `<button class="opt multi${cur && cur.includes(o.id) ? " sel" : ""}" data-n="${n.id}" data-k="multi" data-v="${o.id}">${esc(o.label)}</button>`).join("")}
+      <button class="opt none${cur && !cur.length ? " sel" : ""}" data-n="${n.id}" data-k="multi" data-v="__none">None</button></div>`;
+  } else if (n.type === "checklist") {
+    const cur = v && typeof v === "object" && !Array.isArray(v) ? v : {};
+    body = n.options.map(o => `<div class="check-row"><span class="lbl">${esc(o.label)}</span>
+      <button class="tick no${cur[o.id] === "no" ? " sel" : ""}" data-n="${n.id}" data-k="check" data-o="${o.id}" data-v="no" aria-label="No">${ICON.no}</button>
+      <button class="tick yes${cur[o.id] === "yes" ? " sel" : ""}" data-n="${n.id}" data-k="check" data-o="${o.id}" data-v="yes" aria-label="Yes">${ICON.yes}</button></div>`).join("");
+  } else if (n.type === "group") {
+    body = n.children.map(c => nodeHTML(c, ans, false, depth + 1)).join("");
+  }
+  return `<div class="node" data-node="${n.id}">${q ? `<div class="nq">${esc(q)}</div>` : ""}${body}</div>`;
+}
+
+function finishTree(item, a, origin) {
+  if (S.busy) return; S.busy = true;
+  S.draft.answers[item.id] = a; S.draft.order.push(item.id); saveDraft();
+  const t = tone(item, a);
+  const card = $("#card");
+  card.classList.add("fly-" + (t === "answered" ? "yes" : t || "skip"));
+  if (t === "yes" || t === "answered") {
+    const r = (origin || card).getBoundingClientRect();
+    confetti.burst(r.left + r.width / 2, r.top + r.height / 2, 40); buzz(20);
+  } else buzz(8);
+  const m = t === "answered" ? "yes" : t || "skip";
+  mood(m); say(pick(LINES[m]));
+  setTimeout(() => { S.busy = false; renderToday(); }, 400);
+}
+
+function renderSimpleCard(item, anim) {
   const v = setView(`
     ${progressHTML(item.id)}
     <div class="stage">
@@ -498,29 +764,29 @@ function renderCard(item, anim = "pop-in") {
         <div class="stamp" id="stamp"></div>
         <div class="emoji">${esc(item.emoji || "✿")}</div>
         <h2>${esc(item.name)}</h2>
-        ${prev ? `<p class="earlier">Earlier today: ${prev === "skip" ? "skipped" : "not yet"}</p>` : ""}
+        ${earlierHTML(item)}
         <p class="q">Did you do it today?</p>
-        <div class="btns">
+        <div class="btns" ${item.allow_skip ? "" : 'style="grid-template-columns:1fr 1fr"'}>
           <button class="b no" data-a="no">${ICON.no}No</button>
-          <button class="b skip" data-a="skip">${ICON.skip}Skip</button>
+          ${item.allow_skip ? `<button class="b skip" data-a="skip">${ICON.skip}Skip</button>` : ""}
           <button class="b yes" data-a="yes">${ICON.yes}Yes</button>
         </div>
       </div>
       <div class="sub">
         <button class="link" id="undo" ${S.draft.order.length ? "" : "hidden"}>Undo</button>
-        <span>swipe: right yes · left no · up skip</span>
+        <span>swipe: right yes · left no${item.allow_skip ? " · up skip" : ""}</span>
       </div>
     </div>`, false);
   const card = $("#card", v);
   card.querySelectorAll(".b").forEach(b => b.addEventListener("click", () => answer(item.id, b.dataset.a, b)));
   $("#undo", v).onclick = undo;
-  attachSwipe(card, item.id);
-  if (!S.draft.order.length && !prev) say(greet());
+  attachSwipe(card, item);
+  if (!S.draft.order.length && !S.saved[item.id]) say(greet());
 }
 
 function answer(id, a, origin, swiped = false) {
   if (S.busy) return; S.busy = true;
-  S.draft.answers[id] = a; S.draft.order.push(id); saveDraft();
+  S.draft.answers[id] = { [id]: a }; S.draft.order.push(id); saveDraft();
   const card = $("#card");
   if (!swiped) card.classList.add("fly-" + a);
   if (a === "yes") {
@@ -535,16 +801,18 @@ function answer(id, a, origin, swiped = false) {
 function undo() {
   const id = S.draft.order.pop();
   if (!id) return;
+  (S.prefill = S.prefill || {})[id] = S.draft.answers[id];
   delete S.draft.answers[id]; saveDraft();
   const item = S.items.find(i => i.id === id);
   mood("skip"); say("Take two!");
   if (item) renderCard(item, "pop-back"); else renderToday();
 }
 
-function attachSwipe(card, id) {
+function attachSwipe(card, item) {
+  const id = item.id;
   let sx = 0, sy = 0, dx = 0, dy = 0, drag = false;
   const stamp = $("#stamp", card);
-  const which = () => dx > 90 ? "yes" : dx < -90 ? "no" : dy < -90 ? "skip" : null;
+  const which = () => dx > 90 ? "yes" : dx < -90 ? "no" : (dy < -90 && item.allow_skip) ? "skip" : null;
   card.addEventListener("pointerdown", e => {
     if (e.target.closest("button") || S.busy) return;
     drag = true; sx = e.clientX; sy = e.clientY; dx = dy = 0;
@@ -554,7 +822,8 @@ function attachSwipe(card, id) {
     if (!drag) return;
     dx = e.clientX - sx; dy = e.clientY - sy;
     card.style.transform = `translate(${dx}px, ${Math.min(dy, 30)}px) rotate(${dx / 16}deg)`;
-    const a = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "yes" : "no") : (dy < 0 ? "skip" : null);
+    let a = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "yes" : "no") : (dy < 0 ? "skip" : null);
+    if (a === "skip" && !item.allow_skip) a = null;
     const strength = Math.min(1, Math.max(Math.abs(dx), -dy) / 90);
     stamp.className = "stamp " + (a || ""); stamp.textContent = a ? LABEL[a].toUpperCase() : "";
     stamp.style.opacity = a ? strength : 0;
@@ -577,15 +846,20 @@ function attachSwipe(card, id) {
   card.addEventListener("pointercancel", end);
 }
 
+function rowHTML(i, right, sub) {
+  return `<li class="row" data-id="${esc(i.id)}"><span class="e">${esc(i.emoji || "✿")}</span>
+    <span class="n">${esc(i.name)}${sub ? `<div class="summ">${esc(sub)}</div>` : ""}</span>${right}</li>`;
+}
+
 function renderReview() {
   const rows = S.items.map(i => {
-    if (S.saved[i.id] === "yes")
-      return `<li class="row"><span class="e">${esc(i.emoji || "✿")}</span><span class="n">${esc(i.name)}</span><span class="chip locked">Done</span></li>`;
-    const a = S.draft.answers[i.id];
-    return `<li class="row"><span class="e">${esc(i.emoji || "✿")}</span><span class="n">${esc(i.name)}</span>
-      <button class="chip ${a}" data-id="${esc(i.id)}">${LABEL[a]}</button></li>`;
+    if (S.locked.has(i.id))
+      return rowHTML(i, `<span class="chip locked">Done</span>`, isSimple(i) ? "" : summary(i, S.saved[i.id]));
+    const a = S.draft.answers[i.id], t = tone(i, a);
+    if (isSimple(i)) return rowHTML(i, `<button class="chip ${t}" data-cycle="${esc(i.id)}">${TONE_LABEL[t]}</button>`);
+    return rowHTML(i, `<button class="chip ${t === "answered" ? "yes" : t}" data-edit="${esc(i.id)}">Change</button>`, summary(i, a));
   }).join("");
-  const yes = Object.values(S.draft.answers).filter(a => a === "yes").length;
+  const yes = pending().filter(i => ["yes", "answered"].includes(tone(i, S.draft.answers[i.id]))).length;
   const v = setView(`<div class="panel">
       <h2 class="title">All answered!</h2>
       <p class="lede">Tap an answer to change it, then save.</p>
@@ -594,18 +868,27 @@ function renderReview() {
       <button class="link" id="undo" style="display:block;margin:12px auto 0">Undo last</button>
     </div>`);
   v.querySelectorAll(".stagger>*").forEach((el, k) => el.style.animationDelay = k * 55 + "ms");
-  v.querySelectorAll(".chip[data-id]").forEach(c => c.onclick = () => {
-    const nxt = { yes: "no", no: "skip", skip: "yes" }[S.draft.answers[c.dataset.id]];
-    S.draft.answers[c.dataset.id] = nxt; saveDraft();
+  v.querySelectorAll("[data-cycle]").forEach(c => c.onclick = () => {
+    const id = c.dataset.cycle, item = S.items.find(i => i.id === id);
+    const order = item.allow_skip ? { yes: "no", no: "skip", skip: "yes" } : { yes: "no", no: "yes", skip: "yes" };
+    const nxt = order[S.draft.answers[id][id]];
+    S.draft.answers[id] = { [id]: nxt }; saveDraft();
     c.className = "chip " + nxt; c.textContent = LABEL[nxt];
     c.animate && c.animate([{ transform: "scale(.7)" }, { transform: "scale(1.15)" }, { transform: "scale(1)" }], { duration: 300 });
     if (nxt === "yes") { const r = c.getBoundingClientRect(); confetti.burst(r.left + r.width / 2, r.top, 14); }
     buzz(6);
   });
+  v.querySelectorAll("[data-edit]").forEach(c => c.onclick = () => {
+    const id = c.dataset.edit;
+    (S.prefill = S.prefill || {})[id] = S.draft.answers[id];
+    delete S.draft.answers[id];
+    S.draft.order = S.draft.order.filter(x => x !== id); saveDraft();
+    renderToday();
+  });
   $("#save", v).onclick = save;
   $("#undo", v).onclick = undo;
   mood("cheer");
-  say(yes ? `${yes} yes${yes === 1 ? "" : "es"} today!` : "Every day counts!");
+  say(yes ? `${yes} done today!` : "Every day counts!");
 }
 
 async function save() {
@@ -626,9 +909,11 @@ async function save() {
 }
 
 function renderSaved() {
-  const again = pending();
-  const rows = again.map(i => `<li class="row"><span class="e">${esc(i.emoji || "✿")}</span><span class="n">${esc(i.name)}</span>
-    <span class="chip ${S.saved[i.id]}">${LABEL[S.saved[i.id]] || "—"}</span></li>`).join("");
+  const rows = pending().map(i => {
+    const t = tone(i, S.saved[i.id]);
+    return rowHTML(i, `<span class="chip ${t === "answered" ? "yes" : t}">${TONE_LABEL[t] || "—"}</span>`,
+      isSimple(i) ? "" : summary(i, S.saved[i.id]));
+  }).join("");
   const v = setView(`<div class="panel">
       <div class="trophy">💾</div>
       <h2 class="title">Saved!</h2>
@@ -644,50 +929,56 @@ function renderSaved() {
 }
 
 function renderAllDone() {
-  const rows = S.items.map(i => `<li class="row"><span class="e">${esc(i.emoji || "✿")}</span><span class="n">${esc(i.name)}</span>
-    <span class="chip yes">Yes</span></li>`).join("");
+  const rows = S.items.map(i => {
+    const t = tone(i, S.saved[i.id]);
+    return rowHTML(i, `<span class="chip ${t === "answered" ? "yes" : t}">${TONE_LABEL[t] || "Done"}</span>`,
+      isSimple(i) ? "" : summary(i, S.saved[i.id]));
+  }).join("");
+  const perfect = S.items.every(i => ["yes", "answered"].includes(tone(i, S.saved[i.id])));
   const first = S.justSaved;
   const v = setView(`<div class="panel">
-      <div class="trophy">🏆</div>
-      <h2 class="title">Everything done today!</h2>
-      <p class="lede">Every single goal. Look at you.</p>
+      <div class="trophy">${perfect ? "🏆" : "🌙"}</div>
+      <h2 class="title">${perfect ? "Everything done today!" : "All checked in for today!"}</h2>
+      <p class="lede">${perfect ? "Every single one. Look at you." : "Nothing left to ask today. See you tomorrow!"}</p>
       <ul class="rows stagger">${rows}</ul>
-      <a class="big alt" href="#/items">Add another goal</a>
+      <a class="big alt" href="#/items">Add another prompt</a>
       ${S.user.sheet ? '<div class="syncline" id="syncLine"></div>' : ""}
     </div>`);
   if (S.user.sheet) watchSync();
   v.querySelectorAll(".stagger>*").forEach((el, k) => el.style.animationDelay = k * 55 + "ms");
-  mood("cheer"); say(first ? "PERFECT DAY!" : "All done. Rest up!");
-  if (first) setTimeout(() => confetti.rain(220), 300);
+  mood("cheer"); say(first ? (perfect ? "PERFECT DAY!" : "Saved! Nice work.") : "All done. Rest up!");
+  if (first && perfect) setTimeout(() => confetti.rain(220), 300);
   S.justSaved = false;
 }
 
-/* ---------- GOALS ---------- */
+/* ---------- PROMPTS (list) ---------- */
 async function renderItems() {
   let data;
   try { data = await api(U("/items?date=" + S.date)); } catch (e) { return offline(e); }
+  S.allItems = data.items;
   const act = data.items.filter(i => i.active), old = data.items.filter(i => !i.active);
   const row = (i, k, n) => `<li class="row" data-id="${esc(i.id)}">
       <span class="e">${esc(i.emoji || "✿")}</span>
-      <span class="n">${esc(i.name)}${i.streak > 1 ? `<span class="streak">${i.streak}-day streak</span>` : ""}
+      <span class="n">${esc(i.name)}${isSimple(i) ? "" : `<span class="badge">${TYPES[i.node.type].label}${i.node.if_yes || i.node.if_no ? " +" : ""}</span>`}${i.streak > 1 ? `<span class="streak">${i.streak}-day streak</span>` : ""}
         ${i.start > S.date ? `<div class="meta">starts ${esc(i.start)}</div>` : ""}</span>
       <button class="ib" data-act="up" aria-label="Move up" ${k === 0 ? "disabled style='opacity:.3'" : ""}>${ICON.up}</button>
       <button class="ib" data-act="down" aria-label="Move down" ${k === n - 1 ? "disabled style='opacity:.3'" : ""}>${ICON.down}</button>
-      <button class="ib" data-act="archive" aria-label="Retire">${ICON.x}</button>
+      <button class="ib" data-act="edit" aria-label="Edit">${ICON.pen}</button>
     </li>`;
   const v = setView(`<div class="panel">
-      <h2 class="title">Your goals</h2>
+      <h2 class="title">Your prompts</h2>
       <p class="lede">Asked every day, in this order.</p>
       <form class="add" id="addForm" autocomplete="off">
         <button type="button" class="emoji-btn" id="emojiBtn" aria-label="Pick an icon">${esc(S.emoji)}</button>
-        <input id="newName" maxlength="60" placeholder="New goal, e.g. Drink water" enterkeyhint="done">
+        <input id="newName" maxlength="60" placeholder="Quick yes/no goal, e.g. Drink water" enterkeyhint="done">
         <button class="go" type="submit">Add</button>
       </form>
       <div class="emojis" id="emojis" hidden>${EMOJIS.map(e => `<button type="button" class="${e === S.emoji ? "sel" : ""}">${e}</button>`).join("")}</div>
-      <p class="hint">New goals show up from today onward.</p>
+      <a class="ed-add" href="#/new" style="text-align:center;text-decoration:none;margin:0 0 6px">＋ New prompt with choices or follow-ups</a>
+      <p class="hint">New prompts show up from today onward. Tap the pencil to edit.</p>
       <ul class="rows stagger" id="list">${act.map((i, k) => row(i, k, act.length)).join("") ||
         `<li class="row"><span class="n" style="text-align:center;color:var(--muted)">Nothing here yet!</span></li>`}</ul>
-      ${old.length ? `<details><summary>Retired goals (${old.length})</summary><ul class="rows">
+      ${old.length ? `<details><summary>Retired prompts (${old.length})</summary><ul class="rows">
         ${old.map(i => `<li class="row" data-id="${esc(i.id)}"><span class="e">${esc(i.emoji || "✿")}</span>
           <span class="n">${esc(i.name)}<div class="meta">since ${esc(i.end)}</div></span>
           <button class="chip yes" data-act="restore">Bring back</button></li>`).join("")}
@@ -715,19 +1006,266 @@ async function renderItems() {
   };
   v.querySelectorAll("[data-act]").forEach(b => b.onclick = async () => {
     const li = b.closest("li"), id = li.dataset.id, act = b.dataset.act;
-    if (act === "archive" && !b.classList.contains("warn")) {
-      b.classList.add("warn"); b.textContent = "Retire?";
-      setTimeout(() => { if (b.isConnected) { b.classList.remove("warn"); b.innerHTML = ICON.x; } }, 2500);
-      return;
-    }
-    const body = act === "archive" || act === "restore" ? { date: S.date } : act === "up" ? { dir: -1 } : act === "down" ? { dir: 1 } : {};
+    if (act === "edit") { location.hash = "#/edit/" + id; return; }
+    const body = act === "restore" ? { date: S.date } : act === "up" ? { dir: -1 } : { dir: 1 };
     const path = U(`/items/${id}/${act === "up" || act === "down" ? "move" : act}`);
     try { await api(path, { method: "POST", body }); } catch (err) { return toast(err.message, true); }
-    if (act === "archive") { li.classList.add("leaving"); say("Retired. History kept!"); await new Promise(r => setTimeout(r, 300)); }
     if (act === "restore") { mood("yes"); say("Welcome back!"); }
     await refresh(); renderItems();
   });
   if (!act.length) say("What should we track?");
+}
+
+/* ---------- PROMPT EDITOR ---------- */
+function newId() {
+  const b = new Uint8Array(5); crypto.getRandomValues(b);
+  return [...b].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+const REASK = {
+  until_done: { label: "Until done", hint: "Asked again later today after a No or a Skip." },
+  if_skipped: { label: "If skipped", hint: "Asked again later today only if something was skipped." },
+  once: { label: "Once", hint: "Never asked again the same day, even after a Skip." },
+};
+const defaultReask = t => t === "yesno" ? "until_done" : "if_skipped";
+function blankNode(type, label = "") {
+  const n = { id: newId(), type };
+  if (label !== null) n.label = label;
+  if (type === "choice") n.options = [{ id: newId(), label: "" }, { id: newId(), label: "" }];
+  if (type === "multi" || type === "checklist") n.options = [{ id: newId(), label: "" }];
+  if (type === "group") n.children = [{ id: newId(), type: "yesno", label: "" }];
+  return n;
+}
+function allNodeIds(n, out = new Set()) {
+  out.add(n.id);
+  ["if_yes", "if_no"].forEach(k => n[k] && allNodeIds(n[k], out));
+  (n.children || []).forEach(c => allNodeIds(c, out));
+  return out;
+}
+
+async function renderEditor(id) {
+  let item = null;
+  if (id) {
+    try { item = (await api(U("/items?date=" + S.date))).items.find(i => i.id === id); } catch (e) { return offline(e); }
+    if (!item) { toast("That prompt is gone.", true); location.hash = "#/items"; return; }
+  }
+  const E = item
+    ? { name: item.name, emoji: item.emoji || "🌱", node: JSON.parse(JSON.stringify(item.node)),
+        reask: item.reask, allow_skip: item.allow_skip, counts: item.counts, touchedReask: true }
+    : { name: "", emoji: S.emoji, node: blankNode("yesno", null), reask: "until_done", allow_skip: true, counts: true, touchedReask: false };
+  const known = item ? allNodeIds(item.node) : new Set();
+  const origType = item ? item.node.type : null;
+
+  const v = setView(`<div class="panel">
+      <h2 class="title">${item ? "Edit prompt" : "New prompt"}</h2>
+      <p class="lede">${item ? "Changes apply from today. Past answers are kept." : "Build it once; it's asked every day."}</p>
+      <div class="add">
+        <button type="button" class="emoji-btn" id="edEmoji">${esc(E.emoji)}</button>
+        <input class="ed-in" id="edName" maxlength="60" placeholder="Name, e.g. Exercise" value="${esc(E.name)}">
+      </div>
+      <div class="emojis" id="edEmojis" hidden>${EMOJIS.map(e => `<button type="button">${e}</button>`).join("")}</div>
+      <div class="ed-label">Kind of question</div>
+      <div class="seg" id="edType">${Object.entries(TYPES).map(([t, x]) => `<button type="button" data-t="${t}">${x.label}</button>`).join("")}</div>
+      <p class="seg-hint" id="edTypeHint"></p>
+      <div id="edWarn"></div>
+      <div id="edTree"></div>
+      <div class="ed-label">Ask again later today?</div>
+      <div class="seg" id="edReask">${Object.entries(REASK).map(([k, x]) => `<button type="button" data-r="${k}">${x.label}</button>`).join("")}</div>
+      <p class="seg-hint" id="edReaskHint"></p>
+      <label class="tog" id="edSkip"><span>Allow Skip<small>Show a Skip button for this prompt.</small></span><i class="sw"></i></label>
+      <label class="tog" id="edCounts"><span>Counts toward "all goals met"<small>Used by the all-goals chart.</small></span><i class="sw"></i></label>
+      <div class="ed-actions">
+        <button class="big alt" id="edTry" style="margin:0">Try it</button>
+        <button class="big" id="edSave">Save</button>
+      </div>
+      ${item ? `<button class="sbtn ghost" id="edRetire" style="margin-top:16px">Retire this prompt</button>` : ""}
+      <a class="link" href="#/items" style="display:block;text-align:center;margin-top:12px">Cancel</a>
+    </div>`);
+
+  const get = path => path.split(".").reduce((o, k) => o[k], E);
+  const parentOf = path => { const p = path.split("."); const last = p.pop(); return [get(p.join(".")), last]; };
+
+  const paint = () => {
+    const t = E.node.type;
+    v.querySelectorAll("#edType button").forEach(b => b.classList.toggle("sel", b.dataset.t === t));
+    $("#edTypeHint", v).textContent = TYPES[t].hint;
+    $("#edWarn", v).innerHTML = item && t !== origType
+      ? `<div class="warnbox">Changing the kind of question starts a fresh prompt: this one is retired (its history is kept) and a new one begins today.</div>` : "";
+    if (!E.touchedReask) E.reask = defaultReask(t);
+    v.querySelectorAll("#edReask button").forEach(b => b.classList.toggle("sel", b.dataset.r === E.reask));
+    $("#edReaskHint", v).textContent = REASK[E.reask].hint;
+    $("#edSkip .sw", v).classList.toggle("on", E.allow_skip);
+    $("#edCounts", v).style.display = t === "yesno" ? "" : "none";
+    $("#edCounts .sw", v).classList.toggle("on", E.counts);
+    const sy = scrollY;
+    $("#edTree", v).innerHTML = edBody(E.node, 1, "node");
+    scrollTo(0, sy);
+  };
+
+  // root-level controls
+  $("#edEmoji", v).onclick = () => { const g = $("#edEmojis", v); g.hidden = !g.hidden; };
+  $("#edEmojis", v).querySelectorAll("button").forEach(b => b.onclick = () => {
+    E.emoji = b.textContent; $("#edEmoji", v).textContent = E.emoji; $("#edEmojis", v).hidden = true;
+  });
+  $("#edName", v).oninput = e => { E.name = e.target.value; };
+  v.querySelectorAll("#edType button").forEach(b => b.onclick = () => {
+    if (b.dataset.t === E.node.type) return;
+    E.node = blankNode(b.dataset.t, null);
+    if (item && b.dataset.t === origType) E.node = JSON.parse(JSON.stringify(item.node));  // switched back
+    paint(); buzz(6);
+  });
+  v.querySelectorAll("#edReask button").forEach(b => b.onclick = () => { E.reask = b.dataset.r; E.touchedReask = true; paint(); });
+  $("#edSkip", v).onclick = e => { e.preventDefault(); E.allow_skip = !E.allow_skip; paint(); };
+  $("#edCounts", v).onclick = e => { e.preventDefault(); E.counts = !E.counts; paint(); };
+
+  // tree editing (delegated)
+  const tree = $("#edTree", v);
+  tree.oninput = e => {
+    const el = e.target, path = el.dataset.path;
+    if (!path) return;
+    const node = get(path);
+    if (el.dataset.f === "label") node.label = el.value;
+    if (el.dataset.f === "opt") node.options[+el.dataset.i].label = el.value;
+    if (el.dataset.f === "num") {
+      const o = node.options[+el.dataset.i];
+      if (el.value.trim() === "") delete o.value; else o.value = el.value.trim();
+    }
+  };
+  tree.onchange = e => {
+    const el = e.target;
+    if (el.dataset.f !== "type") return;
+    const [parent, key] = parentOf(el.dataset.path);
+    const old = get(el.dataset.path);
+    const fresh = blankNode(el.value, old.label || "");
+    parent[key] = fresh;
+    paint();
+  };
+  tree.onclick = e => {
+    const b = e.target.closest("button[data-act]");
+    if (!b) return;
+    const path = b.dataset.path, node = get(path), act = b.dataset.act;
+    if (act === "addopt") node.options.push({ id: newId(), label: "" });
+    if (act === "delopt") node.options.splice(+b.dataset.i, 1);
+    if (act === "addfollow") node[b.dataset.k] = blankNode("yesno", "");
+    if (act === "addchild") node.children.push(blankNode("yesno", ""));
+    if (act === "remove") {
+      const [parent, key] = parentOf(path);
+      if (Array.isArray(parent)) parent.splice(+key, 1); else delete parent[key];
+    }
+    paint(); buzz(5);
+    if (act.startsWith("add")) {
+      const ins = tree.querySelectorAll("input.ed-in");
+      const blank = [...ins].find(i => !i.value);
+      if (blank) blank.focus();
+    }
+  };
+
+  $("#edTry", v).onclick = () => {
+    const probe = { id: "preview", name: E.name || "Preview", emoji: E.emoji, node: forPreview(E.node), allow_skip: E.allow_skip };
+    tryIt(probe);
+  };
+  $("#edSave", v).onclick = async () => {
+    const btn = $("#edSave", v);
+    if (!E.name.trim()) { toast("Give it a name.", true); $("#edName", v).focus(); return; }
+    const body = { name: E.name.trim(), emoji: E.emoji, node: stripLocal(E.node), reask: E.reask,
+                   allow_skip: E.allow_skip, counts: E.counts, date: S.date };
+    btn.disabled = true;
+    try {
+      if (item && E.node.type !== origType) {
+        await api(U("/items"), { method: "POST", body });                       // new prompt first...
+        await api(U(`/items/${item.id}/archive`), { method: "POST", body: { date: S.date } }); // ...then retire the old one
+      } else if (item) {
+        await api(U(`/items/${item.id}/edit`), { method: "POST", body });
+      } else {
+        await api(U("/items"), { method: "POST", body });
+      }
+    } catch (err) { btn.disabled = false; toast(err.message, true); mood("no"); return; }
+    const r = btn.getBoundingClientRect(); confetti.burst(r.left + r.width / 2, r.top, 40, true);
+    mood("cheer"); say(item ? "Updated!" : `"${E.name.trim()}" planted!`); buzz(15);
+    S.justSaved = false;
+    location.hash = "#/items";
+  };
+  if (item) $("#edRetire", v).onclick = async () => {
+    const b = $("#edRetire", v);
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Tap again to retire (history is kept)"; return; }
+    try { await api(U(`/items/${item.id}/archive`), { method: "POST", body: { date: S.date } }); }
+    catch (err) { return toast(err.message, true); }
+    say("Retired. History kept!"); location.hash = "#/items";
+  };
+
+  paint();
+  say(item ? "Let's tweak it!" : "What shall we ask?");
+  if (!item) $("#edName", v).focus();
+}
+
+/** Editor HTML for a node's body (and, for follow-ups, its own header). */
+function edBody(n, depth, path) {
+  let h = "";
+  if (n.type === "choice" || n.type === "multi" || n.type === "checklist") {
+    const what = n.type === "checklist" ? "line" : n.type === "choice" ? "choice" : "option";
+    h += n.options.map((o, i) => `<div class="ed-opt">
+        <input class="ed-in" data-path="${path}" data-f="opt" data-i="${i}" maxlength="40" placeholder="${what[0].toUpperCase() + what.slice(1)} ${i + 1}" value="${esc(o.label)}">
+        ${n.type === "choice" ? `<input class="ed-in ed-num" data-path="${path}" data-f="num" data-i="${i}" inputmode="decimal" placeholder="#" title="Optional number for charts" value="${esc(o.value ?? "")}">` : ""}
+        <button class="ib" data-act="delopt" data-path="${path}" data-i="${i}" aria-label="Remove" ${n.options.length <= (n.type === "choice" ? 2 : 1) ? "disabled style='opacity:.3'" : ""}>${ICON.x}</button>
+      </div>`).join("");
+    h += `<button class="ed-add" data-act="addopt" data-path="${path}">＋ Add ${what}</button>`;
+    if (n.type === "choice") h += `<p class="ed-max">The # box is optional: give choices numbers (e.g. 1–5) to chart them.</p>`;
+  }
+  if (n.type === "yesno") {
+    for (const [k, lab, cls] of [["if_yes", "If Yes", "yes"], ["if_no", "If No", "no"]]) {
+      h += `<div class="ed-slot"><div class="ed-k ${cls}">${lab} →</div>`;
+      if (n[k]) h += edNode(n[k], depth + 1, `${path}.${k}`);
+      else if (depth < MAX_DEPTH) h += `<button class="ed-add" data-act="addfollow" data-k="${k}" data-path="${path}">＋ Ask a follow-up</button>`;
+      else h += `<p class="ed-max">That's the deepest level (${MAX_DEPTH}).</p>`;
+      h += `</div>`;
+    }
+  }
+  if (n.type === "group") {
+    h += n.children.map((c, i) => edNode(c, depth + 1, `${path}.children.${i}`)).join("");
+    h += depth < MAX_DEPTH ? `<button class="ed-add" data-act="addchild" data-path="${path}">＋ Add question</button>` : "";
+  }
+  return h;
+}
+function edNode(n, depth, path) {
+  const opts = Object.entries(TYPES).filter(([t]) => t !== "group" || depth < MAX_DEPTH)
+    .map(([t, x]) => `<option value="${t}"${t === n.type ? " selected" : ""}>${x.label}</option>`).join("");
+  return `<div class="ed-node d${depth}">
+      <div class="ed-head"><select data-path="${path}" data-f="type">${opts}</select>
+        <button class="ib" data-act="remove" data-path="${path}" aria-label="Remove">${ICON.x}</button></div>
+      <input class="ed-in" data-path="${path}" data-f="label" maxlength="80" placeholder="Question, e.g. What kind?" value="${esc(n.label || "")}">
+      ${edBody(n, depth, path)}
+    </div>`;
+}
+function stripLocal(n) { return JSON.parse(JSON.stringify(n)); }
+/** The preview needs labels to show something even when the form isn't finished. */
+function forPreview(n) {
+  const c = JSON.parse(JSON.stringify(n));
+  (function fill(x) {
+    if ("label" in x && !x.label) x.label = "(question)";
+    (x.options || []).forEach((o, i) => { if (!o.label) o.label = `Option ${i + 1}`; });
+    ["if_yes", "if_no"].forEach(k => x[k] && fill(x[k]));
+    (x.children || []).forEach(fill);
+  })(c);
+  c.id = "preview";
+  return c;
+}
+function tryIt(item) {
+  const m = document.createElement("div");
+  m.className = "modal";
+  m.innerHTML = `<div class="card pop-in" style="position:relative">
+      <span class="tag">TRY IT · NOT SAVED</span>
+      <div class="emoji">${esc(item.emoji || "✿")}</div>
+      <h2>${esc(item.name)}</h2>
+      <div class="tree" id="tryTree"></div>
+      <p class="summ" id="trySum" style="text-align:center;margin-top:14px;font-size:14px"></p>
+      <div class="tree-actions solo"><button class="b yes small" id="tryClose">${ICON.yes}Done</button></div>
+    </div>`;
+  document.body.appendChild(m);
+  mountTree($("#tryTree", m), item, {}, (a, done) => {
+    $("#trySum", m).textContent = done ? "Would save: " + summary(item, cleanAns(item, a)) : "";
+  });
+  const close = () => m.remove();
+  $("#tryClose", m).onclick = close;
+  m.onclick = e => { if (e.target === m) close(); };
 }
 
 /* ---------- EXPORT + GOOGLE SHEET ---------- */

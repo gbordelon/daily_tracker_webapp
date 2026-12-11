@@ -33,7 +33,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import sheets as gsheets
-from core import active, column_names
+import core
+from core import active
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(BASE, "static")
@@ -109,6 +110,19 @@ def migrate_single_user():
     log.info("Moved existing data into a profile named 'Me' (%s). Rename it in the app.", uid)
 
 
+def load_items(uid):
+    """Prompts for one person, upgraded from earlier versions if needed."""
+    return [core.normalize_item(i) for i in load(ufile(uid, "items"), [])]
+
+
+def load_entries(uid):
+    return core.normalize_entries(load(ufile(uid, "entries"), {}))
+
+
+def new_id():
+    return uuid.uuid4().hex[:10]
+
+
 def valid_date(s):
     if not isinstance(s, str) or not DATE_RE.match(s):
         raise ValueError("bad date")
@@ -116,16 +130,31 @@ def valid_date(s):
     return s
 
 
-def streak(entries, item_id, d):
-    """Consecutive 'yes' days ending today (or yesterday if today isn't yes yet)."""
+def streak(entries, item, d):
+    """Consecutive done days ending today (or yesterday if today isn't done yet)."""
+    done = lambda day: core.is_done(item, entries.get(day, {}).get(item["id"]))  # noqa: E731
     cur = date.fromisoformat(d)
-    if entries.get(d, {}).get(item_id) != "yes":
+    if not done(d):
         cur -= timedelta(days=1)
     n = 0
-    while entries.get(cur.isoformat(), {}).get(item_id) == "yes":
+    while done(cur.isoformat()):
         n += 1
         cur -= timedelta(days=1)
     return n
+
+
+def prompt_from_body(b, item_id):
+    """Validate a create/edit request into (name, emoji, node, settings)."""
+    name = str(b.get("name", "")).strip()[:60]
+    if not name:
+        raise ValueError("Give it a name.")
+    emoji = str(b.get("emoji", "")).strip()[:8]
+    raw = b.get("node") or {"type": "yesno"}
+    if not isinstance(raw, dict):
+        raise ValueError("bad question")
+    raw = dict(raw, id=item_id)
+    node = core.validate_node(raw)
+    return name, emoji, node, core.validate_settings(b, node["type"])
 
 
 def clean_name(s):
@@ -143,14 +172,15 @@ RUNNING, AGAIN = set(), set()
 def sync_status(uid):
     u = get_user(uid)
     with LOCK:
-        entries = load(ufile(uid, "entries"), {})
+        items = load_items(uid)
+        entries = load_entries(uid)
         state = load(ufile(uid, "sync"), {})
     with SYNC_META:
         running = uid in RUNNING
     return {
         "available": SHEETS.available, "reason": SHEETS.reason, "email": SHEETS.email,
         "sheet": public_user(u)["sheet"], "running": running,
-        "unsent": len(gsheets.unsent_dates(entries, state)) if u.get("sheet_key") else 0,
+        "unsent": len(gsheets.unsent_dates(gsheets.sheet_rows(items, entries), state)) if u.get("sheet_key") else 0,
         "last": state.get("last"),
     }
 
@@ -161,8 +191,8 @@ def _sync_once(uid):
     if not key or not SHEETS.available:
         return
     with LOCK:
-        items = load(ufile(uid, "items"), [])
-        entries = load(ufile(uid, "entries"), {})
+        items = load_items(uid)
+        entries = load_entries(uid)
         state = load(ufile(uid, "sync"), {})
     if state.get("key") != key:  # new sheet: send everything
         state = {"key": key}
@@ -304,12 +334,15 @@ class Handler(BaseHTTPRequestHandler):
         uid, what = m.groups()
         get_user(uid)
         with LOCK:
-            items = load(ufile(uid, "items"), [])
-            entries = load(ufile(uid, "entries"), {})
+            items = load_items(uid)
+            entries = load_entries(uid)
 
         if what == "state":
             d = valid_date(q.get("date", [""])[0])
-            return self.json({"items": [i for i in items if active(i, d)], "saved": entries.get(d, {})})
+            saved = entries.get(d, {})
+            act = [i for i in items if active(i, d)]
+            return self.json({"items": act, "saved": saved,
+                              "locked": [i["id"] for i in act if core.is_locked(i, saved.get(i["id"]))]})
 
         if what == "items":
             d = valid_date(q.get("date", [""])[0])
@@ -317,12 +350,15 @@ class Handler(BaseHTTPRequestHandler):
             for i in items:
                 i = dict(i)
                 i["active"] = active(i, d) or i["start"] > d
-                i["streak"] = streak(entries, i["id"], d)
+                i["streak"] = streak(entries, i, d)
                 out.append(i)
-            counts = {a: 0 for a in ANSWERS}
+            counts = {"yes": 0, "no": 0, "skip": 0, "answered": 0}
+            by_id = {i["id"]: i for i in items}
             for day in entries.values():
-                for a in day.values():
-                    counts[a] = counts.get(a, 0) + 1
+                for iid, ans in day.items():
+                    o = core.outcome(by_id[iid], ans) if iid in by_id else None
+                    if o:
+                        counts[o] += 1
             return self.json({"items": out, "stats": {"days": len(entries), **counts}})
 
         if what == "sync":
@@ -332,11 +368,11 @@ class Handler(BaseHTTPRequestHandler):
         numeric = q.get("numeric", ["0"])[0] == "1"
         buf = io.StringIO()
         w = csv.writer(buf)
-        w.writerow(["date"] + column_names(items))
-        conv = {"yes": "1", "no": "0", "skip": ""} if numeric else {"yes": "yes", "no": "no", "skip": "skip"}
-        for d in sorted(entries):
-            day = entries[d]
-            w.writerow([d] + [conv.get(day.get(i["id"], ""), "") for i in items])
+        cols = gsheets.all_columns(items)
+        w.writerow(["date"] + core.unique_names([c[1] for c in cols]))
+        rows = gsheets.sheet_rows(items, entries, numeric=numeric)
+        for d in sorted(rows):
+            w.writerow([d] + [rows[d].get(c[0], "") for c in cols])
         who = re.sub(r"[^A-Za-z0-9_-]+", "-", get_user(uid)["name"]).strip("-").lower() or "me"
         fname = f"daily-tracker-{who}{'-numeric' if numeric else ''}-{date.today().isoformat()}.csv"
         return self.send(200, buf.getvalue().encode("utf-8"), "text/csv; charset=utf-8",
@@ -381,26 +417,26 @@ class Handler(BaseHTTPRequestHandler):
         items_f, entries_f = ufile(uid, "items"), ufile(uid, "entries")
 
         if rest == "items":
-            name = str(b.get("name", "")).strip()[:60]
-            emoji = str(b.get("emoji", "")).strip()[:8]
             d = valid_date(b.get("date"))
-            if not name:
-                raise ValueError("name required")
+            iid = new_id()
+            name, emoji, node, settings = prompt_from_body(b, iid)
             with LOCK:
-                items = load(items_f, [])
-                item = {"id": uuid.uuid4().hex[:10], "name": name, "emoji": emoji, "start": d, "end": None}
+                items = load_items(uid)
+                item = {"id": iid, "name": name, "emoji": emoji, "start": d, "end": None, "paused": [],
+                        "node": node, "retired": [], **settings}
                 items.append(item)
                 store(items_f, items)
+            start_sync(uid)
             return self.json(item)
 
-        m = re.match(rf"^items/({ID_RE})/(archive|restore|move|rename)$", rest)
+        m = re.match(rf"^items/({ID_RE})/(archive|restore|move|rename|edit)$", rest)
         if m:
             iid, action = m.groups()
             with LOCK:
-                items = load(items_f, [])
+                items = load_items(uid)
                 idx = next((k for k, i in enumerate(items) if i["id"] == iid), None)
                 if idx is None:
-                    raise LookupError("no such goal")
+                    raise LookupError("no such prompt")
                 it = items[idx]
                 if action == "archive":
                     it["end"] = valid_date(b.get("date"))
@@ -417,6 +453,11 @@ class Handler(BaseHTTPRequestHandler):
                     it["name"] = name
                     if "emoji" in b:
                         it["emoji"] = str(b["emoji"]).strip()[:8]
+                elif action == "edit":
+                    # Changes apply from now on; answers already saved keep their columns.
+                    name, emoji, node, settings = prompt_from_body(b, iid)
+                    it["retired"] = core.retire_removed(dict(it, name=name), node)
+                    it.update(name=name, emoji=emoji, node=node, **settings)
                 elif action == "move":
                     step = -1 if int(b.get("dir", 1)) < 0 else 1
                     j = idx + step
@@ -425,9 +466,9 @@ class Handler(BaseHTTPRequestHandler):
                     if 0 <= j < len(items):
                         items[idx], items[j] = items[j], items[idx]
                 store(items_f, items)
-            if action == "rename":
+            if action in ("rename", "edit"):
                 start_sync(uid)  # refresh the sheet's header
-            return self.json({"ok": True})
+            return self.json({"ok": True, "item": it})
 
         if rest == "save":
             d = valid_date(b.get("date"))
@@ -435,18 +476,24 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(answers, dict):
                 raise ValueError("answers must be an object")
             with LOCK:
-                items = load(items_f, [])
-                ok_ids = {i["id"] for i in items if active(i, d)}
-                clean = {k: v for k, v in answers.items() if k in ok_ids and v in ANSWERS}
-                entries = load(entries_f, {})
+                items = {i["id"]: i for i in load_items(uid) if active(i, d)}
+                entries = load_entries(uid)
                 day = entries.setdefault(d, {})
-                for k, v in clean.items():
-                    if day.get(k) != "yes":  # a saved "yes" is final for the day
-                        day[k] = v
+                clean = {}
+                for iid, raw in answers.items():
+                    it = items.get(iid)
+                    if not it or core.is_locked(it, day.get(iid)):
+                        continue  # not asked today, or already final for today
+                    if isinstance(raw, str):  # plain "yes"/"no"/"skip" for a simple goal
+                        raw = {iid: raw}
+                    ans = core.clean_answers(it, raw)
+                    if ans:
+                        clean[iid] = day[iid] = ans
                 store(entries_f, entries)
             syncing = start_sync(uid)
             log.info("saved %s for %s (%d answers)", d, uid, len(clean))
-            return self.json({"ok": True, "saved": day, "syncing": syncing})
+            return self.json({"ok": True, "saved": day, "syncing": syncing,
+                              "locked": [i for i in day if i in items and core.is_locked(items[i], day[i])]})
 
         if rest == "sheet":
             if not SHEETS.available:

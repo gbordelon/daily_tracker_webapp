@@ -18,13 +18,61 @@ If the phone cannot connect, allow Python through the computer's firewall on tha
 
 ## Use
 
-1. **People**: on first visit, pick or add a person (name and avatar). The choice is remembered on that phone. Tap the avatar in the top-right corner to switch. Each person has their own goals, answers and Google Sheet. There is no password, which suits a trusted home network.
-2. **Today**: one card per goal with Yes, Skip and No. Swipe right for yes, left for no, up for skip. Undo is available.
-3. When every goal has an answer, review the list, tap any answer to change it, and press **Save today**. Answers go to disk only at this point. If a Google Sheet is connected, unsent days are sent right away.
+1. **People**: on first visit, pick or add a person (name and avatar). The choice is remembered on that phone. Tap the avatar in the top-right corner to switch. Each person has their own prompts, answers and Google Sheet. There is no password, which suits a trusted home network.
+2. **Today**: one card per prompt.
+   1. A plain yes/no goal has big Yes, Skip and No buttons. Swipe right for yes, left for no, up for skip.
+   2. Other prompts show their question on the card. Follow-up questions appear as you answer. Press **Next** when everything shown is answered, or **Skip** to skip the rest.
+   3. Undo is available.
+3. When every prompt has an answer, review the list, change any answer, and press **Save today**. Answers go to disk only at this point. If a Google Sheet is connected, unsent days are sent right away.
 4. Answers before saving are kept in the browser tab's session storage. Back/forward, switching tabs in the app, or a reload do not lose them.
-5. If you open the app again later that day, only goals saved as No or Skip are asked again. A saved Yes is final for that day.
-6. **Goals**: add a goal (name and icon). It is asked from today onward. Reorder with the arrows. Retiring a goal stops it from being asked and keeps its history.
+5. Opening the app again later that day asks again only for prompts whose "Ask again" setting calls for it (see below). Earlier answers are filled in.
+6. **Prompts**: add a quick yes/no goal, or tap **New prompt with choices or follow-ups**. Reorder with the arrows, and tap the pencil to edit or retire a prompt.
 7. **Export**: connect a Google Sheet or download a CSV.
+
+## Prompts
+
+Each prompt is one question asked every day, or a small tree of questions.
+
+### Kinds of question
+
+| Kind | On the card | Answer |
+| --- | --- | --- |
+| Yes / No | Yes and No buttons | yes or no. Each answer can lead to its own follow-up question. |
+| Pick one | A row of choices | one choice. Choices can have a number (for example 1–5) for charts. |
+| Pick any | Options to toggle, plus None | any number of options |
+| Checklist | Several lines, each with ✓ and ✗ | yes or no for every line |
+| Group | Several questions on the same card | each question in order |
+
+Follow-ups can themselves be any kind of question. A prompt can go 3 levels deep: the main question, a follow-up, and a follow-up to that.
+
+Example: **Exercise?** If Yes, ask a group of two questions: *What kind?* (pick any: Run, Swim) and *How hard?* (pick one: Easy = 1, Hard = 3). If No, ask *Why not?* (pick one: Tired, Busy).
+
+**Try it** in the editor shows the card exactly as it will appear, without saving anything.
+
+### Settings for each prompt
+
+1. **Ask again later today?**
+
+   | Setting | Asked again the same day when |
+   | --- | --- |
+   | Until done | the answer was No, or something was skipped. The default for yes/no prompts, and how goals always worked. |
+   | If skipped | something was skipped. The default for other kinds. |
+   | Once | never, even after a skip |
+
+2. **Allow Skip**: show a Skip button. Turn it off for prompts that must be answered.
+3. **Counts toward "all goals met"**: yes/no prompts only. Turn it off for things you want to track but that aren't goals.
+
+### Editing a prompt
+
+Edits apply from today. Answers already saved are never changed or lost:
+
+1. Renaming the prompt, a question or an option keeps its column. Only the header text changes.
+2. Adding questions or options adds columns.
+3. A removed question or option stops being asked. Its column stays in the CSV and Google Sheet, with its history, after the prompt's current columns.
+4. Changing the kind of a follow-up starts a new column for it. The old one is kept as history.
+5. Changing the kind of the main question starts a new prompt and retires the old one, because the old answers no longer fit. The editor warns you before saving.
+
+Retiring a prompt (in the editor) stops it being asked and keeps its history. **Bring back** in the Retired list restarts it.
 
 ## Google Sheets sync (one-time setup)
 
@@ -52,11 +100,20 @@ Your past days are sent right away, and new days are sent every time you save. *
 ### What gets written
 
 1. The tracker writes to a tab named **Daily Tracker**. It creates the tab if needed. Other tabs, such as charts or pivot tables, are not touched.
-2. Row 1 holds `date` and then one column per goal. Each later row holds one day: 1 = yes, 0 = no, blank = skip or not tracked. Dates are real date cells, so charts work directly.
+2. Row 1 holds `date` and then the columns for each prompt. Each later row holds one day. Dates are real date cells, so charts work directly.
+
+   | Part of a prompt | Column(s) | Values |
+   | --- | --- | --- |
+   | Yes / No (the main question or a follow-up) | one | 1 = yes, 0 = no, blank = skip |
+   | Pick one | one, plus "(number)" if choices have numbers | the choice's name (and its number), or `skip` |
+   | Pick any | one per option | 1 = picked, 0 = not picked, blank = skip |
+   | Checklist | one per line | 1 = yes, 0 = no, blank = skip |
+
+   Follow-up columns are named like `Exercise › Details › What kind? › Run`. A follow-up that wasn't asked that day, because of the other answer, is left blank.
 3. "Unsent" means any day whose answers differ from what was last sent:
    1. A new day is appended as a new row.
    2. A day already in the sheet (for example a skip that later became a yes) is updated in place. Only the goal cells change, so columns or formulas you add yourself are kept.
-4. A new goal adds a column. Renaming a goal renames its column header.
+4. Columns are matched by an internal id. Renames change only the header, and new questions or options add columns.
 5. Connecting a different Sheet sends all days to it again.
 
 ### Charts
@@ -64,13 +121,13 @@ Your past days are sent right away, and new days are sent every time you save. *
 The first sync to a Sheet adds two tabs:
 
 1. **Charts**:
-   1. A line chart, "Goals: % done over the last 7 days", with one line per goal. Each point is the share of the last 7 days, among days the goal was tracked, on which it was done. A rolling rate is used because raw yes/no values would plot as overlapping 0/1 steps.
+   1. A line chart, "Goals: % done over the last 7 days", with one line per yes/no prompt. Each point is the share of the last 7 days, among days the goal was tracked, on which it was done. A rolling rate is used because raw yes/no values would plot as overlapping 0/1 steps.
    2. A column chart, "Days with all goals met", with a bar on each day every goal was done.
 2. **Chart data**: the numbers behind both charts. The tracker rewrites this tab whenever something changes, so do not edit it. Put your own work in other tabs.
 
 Rules that keep history stable:
 
-1. "All goals met" only counts the goals that were being tracked on that day. Adding a goal later never turns an earlier perfect day into a miss.
+1. "All goals met" only counts yes/no prompts set to count toward it that were being tracked on that day. The main question must be Yes; follow-ups don't matter. Adding a goal later never turns an earlier perfect day into a miss.
 2. Retiring a goal removes it from later days. If a retired goal is brought back, the days while it was retired still don't count it.
 3. A skip counts as not met. Days that were never saved show no bar.
 4. When you add a goal, a line for it is added to the line chart. New days appear in both charts automatically.
@@ -78,10 +135,10 @@ Rules that keep history stable:
 
 ## CSV export
 
-Each download has one row per day and one column per goal. There are two versions:
+Each download has one row per day and the same columns as the Google Sheet. There are two versions:
 
-1. Numeric: 1 = yes, 0 = no, blank = skip.
-2. Text: yes / no / skip.
+1. Numeric: 1 = yes, 0 = no, blank = skip. Pick-one columns hold the choice's name.
+2. Text: yes / no / skip instead of 1 / 0 / blank.
 
 To load a CSV into Google Sheets: File > Import > Upload, then "Replace current sheet".
 
@@ -90,13 +147,15 @@ To load a CSV into Google Sheets: File > Import > Upload, then "Replace current 
 | File | Contents |
 | --- | --- |
 | `data/users.json` | People, and the Sheet each one is connected to |
-| `data/users/<id>/items.json` | That person's goals |
+| `data/users/<id>/items.json` | That person's prompts, with their questions and settings |
 | `data/users/<id>/entries.json` | That person's answers by day |
 | `data/users/<id>/sync.json` | What was last sent to their Sheet |
 
 Writes are atomic. To back up, copy the `data` folder. Use the `TRACKER_DATA=/some/path` environment variable to store data somewhere else.
 
 Upgrading from the single-user version: on first start, existing `data/items.json` and `data/entries.json` move into a profile named "Me". It can be renamed with the pencil icon on the people screen.
+
+Upgrading from versions with plain goals: each goal becomes a yes/no prompt set to "Until done", and saved answers are converted the first time they are read. Columns and history stay the same.
 
 ## Tests
 

@@ -3,10 +3,12 @@
 Each person creates a Google Sheet in their own Drive and shares it (Editor) with the
 service account's email. The tracker writes to a tab named "Daily Tracker":
 
-    date       | Drink water | Read 10 pages | ...
-    2026-12-10 | 1           | 0             |
+    date       | Drink water | Mood    | Exercise | Exercise › Kind › Run | ...
+    2026-12-10 | 1           | Good    | 1        | 1                     |
 
-1 = yes, 0 = no, blank = skip / not tracked.
+One column per answerable part of each prompt: yes/no parts are 1 = yes, 0 = no,
+blank = skip or not asked; pick-one parts hold the choice (plus a number column if the
+choices have numbers); pick-any options and checklist lines get one 1/0 column each.
 
 Charts: the first sync to a sheet also adds a "Charts" tab with two charts, fed by a
 "Chart data" tab that the tracker rewrites whenever something changes:
@@ -19,6 +21,7 @@ later never turns an earlier perfect day into a miss.
 appended; dates already in the sheet (e.g. a skip that later became a yes) are updated
 in place, touching only the goal cells, so extra columns or formulas you add are kept.
 """
+import copy
 import hashlib
 import json
 import os
@@ -26,6 +29,7 @@ import re
 import threading
 from datetime import date, timedelta
 
+import core
 from core import active, column_names
 
 try:
@@ -46,7 +50,6 @@ LINE_TITLE = "Goals: % done over the last 7 days"
 BAR_TITLE = "Days with all goals met"
 PALETTE = ["#e2718f", "#3fae85", "#8c74e8", "#d4a72c", "#4aa3df", "#f08a4b",
            "#b05fc4", "#5c9e3a", "#d1495b", "#2a9d8f", "#7a6ff0", "#c9852b"]
-VALUE = {"yes": 1, "no": 0, "skip": ""}
 _KEY_IN_URL = re.compile(r"/spreadsheets/d/([a-zA-Z0-9_-]{20,})")
 _BARE_KEY = re.compile(r"^[a-zA-Z0-9_-]{20,}$")
 _ISO = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -85,28 +88,58 @@ def to_iso(v):
     return None
 
 
-def unsent_dates(entries, state):
+def _norm(items):
+    """Accept prompts in any stored version (earlier goals had no question tree)."""
+    return [core.normalize_item(copy.deepcopy(i)) for i in items]
+
+
+def all_columns(items):
+    """[(column id, header name, kind)] for every prompt, in prompt order."""
+    out = []
+    for it in _norm(items):
+        out.extend(core.item_columns(it))
+    return out
+
+
+def sheet_rows(items, entries, numeric=True):
+    """{date: {column id: value}} for every saved day."""
+    by_id = {i["id"]: i for i in _norm(items)}
+    rows = {}
+    for d, day in core.normalize_entries(entries).items():
+        row = {}
+        for iid, ans in day.items():
+            if iid in by_id:
+                row.update(core.item_cells(by_id[iid], ans, numeric))
+        if row:
+            rows[d] = row
+    return rows
+
+
+def unsent_dates(rows, state):
     sent = state.get("sent", {})
-    return sorted(d for d, day in entries.items() if day and day != sent.get(d))
+    return sorted(d for d, row in rows.items() if row != sent.get(d))
 
 
 def sync_worksheet(ws, items, entries, state):
     """Push unsent days to an open worksheet. Mutates `state`. Returns (appended, updated).
 
-    state = {"sent": {date: {item_id: answer}}, "cols": {item_id: header name last written}}
+    state = {"sent": {date: {column id: value}}, "cols": {column id: header name last written}}
+    Columns are matched by id, so renamed prompts and options keep their column.
     """
     cols = state.setdefault("cols", {})
     sent = state.setdefault("sent", {})
+    columns = all_columns(items)
+    rows = sheet_rows(items, entries)
 
-    # ---- header: one column per goal, matched by id (survives renames) ----
+    # ---- header ----
     header = list(ws.row_values(1) or [])
     dirty = False
     if not header:
         header, dirty = ["date"], True
-    idx = {}  # item_id -> 0-based column index
-    for it, name in zip(items, column_names(items)):
+    idx = {}  # column id -> 0-based column index
+    for (cid, _, _), name in zip(columns, core.unique_names([c[1] for c in columns])):
         j = None
-        old = cols.get(it["id"])
+        old = cols.get(cid)
         if old in header[1:]:
             j = header.index(old, 1)
         elif name in header[1:] and header.index(name, 1) not in idx.values():
@@ -116,16 +149,16 @@ def sync_worksheet(ws, items, entries, state):
             j = len(header) - 1
             dirty = True
         elif header[j] != name:
-            header[j] = name  # goal was renamed
+            header[j] = name  # renamed
             dirty = True
-        idx[it["id"]] = j
-        cols[it["id"]] = name
+        idx[cid] = j
+        cols[cid] = name
     if dirty:
         if ws.col_count < len(header):
             ws.add_cols(len(header) - ws.col_count)
         ws.update([header], range_name="A1", value_input_option="USER_ENTERED")
 
-    todo = unsent_dates(entries, state)
+    todo = unsent_dates(rows, state)
     if not todo:
         return 0, 0
 
@@ -139,36 +172,52 @@ def sync_worksheet(ws, items, entries, state):
 
     updates, new_rows = [], []
     for d in todo:
-        day = entries[d]
+        row = rows[d]
+        before = sent.get(d) or {}
         if d in row_of:
             r = row_of[d]
-            for iid, j in idx.items():
-                if iid in day or iid in sent.get(d, {}):
-                    updates.append({"range": a1(r, j + 1), "values": [[VALUE.get(day.get(iid), "")]]})
+            for cid, j in idx.items():
+                if cid in row or cid in before:  # only our cells; your own columns stay
+                    updates.append({"range": a1(r, j + 1), "values": [[row.get(cid, "")]]})
         else:
-            row = [""] * len(header)
-            row[0] = d
-            for iid, a in day.items():
-                if iid in idx:
-                    row[idx[iid]] = VALUE.get(a, "")
-            new_rows.append(row)
+            line = [""] * len(header)
+            line[0] = d
+            for cid, v in row.items():
+                if cid in idx:
+                    line[idx[cid]] = v
+            new_rows.append(line)
 
     if updates:
         ws.batch_update(updates, value_input_option="USER_ENTERED")
     if new_rows:
         ws.append_rows(new_rows, value_input_option="USER_ENTERED", table_range="A1")
     for d in todo:
-        sent[d] = dict(entries[d])
+        sent[d] = dict(rows[d])
     return len(new_rows), sum(1 for d in todo if d in row_of)
 
 
 # ---------- charts ----------
+def goal_items(items):
+    """Prompts charted as goals: the ones whose main question is yes/no."""
+    return [it for it in items if it.get("node", {}).get("type", "yesno") == "yesno"]
+
+
+def _root(day, it):
+    ans = day.get(it["id"]) if day else None
+    if isinstance(ans, dict):
+        return ans.get(it["id"])
+    return ans
+
+
 def all_met(items, day, d):
-    """1 if every goal tracked on date d was answered yes, 0 if not, '' if nothing was tracked."""
-    tracked = [it for it in items if active(it, d)]
+    """1 if every goal counted on date d was answered yes, 0 if not, '' if none was tracked.
+
+    Only prompts marked "counts toward all goals met" and tracked on that day are used,
+    so adding a prompt later never changes an earlier day."""
+    tracked = [it for it in goal_items(items) if it.get("counts", True) and active(it, d)]
     if not tracked:
         return ""
-    return 1 if all(day.get(it["id"]) == "yes" for it in tracked) else 0
+    return 1 if all(_root(day, it) == "yes" for it in tracked) else 0
 
 
 def chart_table(items, entries):
@@ -177,7 +226,8 @@ def chart_table(items, entries):
     Every calendar day from the first to the last saved day gets a row, so the time axis
     has no jumps. Days that were never saved have a blank 'all goals met'.
     """
-    header = ["date", "All goals met"] + column_names(items)
+    goals = goal_items(items)
+    header = ["date", "All goals met"] + column_names(goals)
     if not entries:
         return [header]
     first, last = date.fromisoformat(min(entries)), date.fromisoformat(max(entries))
@@ -187,13 +237,13 @@ def chart_table(items, entries):
         ds = d.isoformat()
         day = entries.get(ds)
         row = [ds, all_met(items, day, ds) if day is not None else ""]
-        for it in items:
+        for it in goals:
             done = []
             for k in range(WINDOW):
                 dk = (d - timedelta(days=k)).isoformat()
                 e = entries.get(dk)
                 if e is not None and active(it, dk):
-                    done.append(1 if e.get(it["id"]) == "yes" else 0)
+                    done.append(1 if _root(e, it) == "yes" else 0)
             row.append(round(100 * sum(done) / len(done)) if done else "")
         rows.append(row)
         d += timedelta(days=1)
@@ -280,12 +330,12 @@ def sync_charts(sh, items, entries, state):
 
     Returns a short note for the status line ('' when nothing new to report).
     """
-    if not items:
+    n = len(goal_items(items))
+    if not n:
         return ""  # a line chart needs at least one series
     table = chart_table(items, entries)
     digest = hashlib.sha1(json.dumps(table).encode()).hexdigest()
     charts = state.get("charts")
-    n = len(items)
     if charts and charts.get("n") == n and state.get("chart_hash") == digest:
         return ""  # nothing changed: no API calls
 
