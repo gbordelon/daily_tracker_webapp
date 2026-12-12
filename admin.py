@@ -7,6 +7,10 @@ Installed and started by `sudo ./setup.sh` as daily-tracker-admin.service.
 
 What it can do (nothing else, and nothing typed in the page reaches a command line):
   1. one button: sudo -n systemctl daemon-reload, then sudo -n systemctl restart daily-tracker.service
+  2. Update button: sudo -n systemctl start --no-block daily-tracker-update.service, a root-owned
+     one-off unit installed by setup.sh that runs git pull and then setup.sh (it refuses unless
+     the checkout matches GitHub). It runs outside this service, so it survives this page
+     being restarted by setup.sh.
   3. journalctl -u daily-tracker.service   (read access via the systemd-journal group)
   4. systemctl show daily-tracker.service  (status; needs no privileges)
 
@@ -46,7 +50,8 @@ def run(argv, timeout=30):
     try:
         p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL,
                            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8",
-                                "SYSTEMD_PAGER": "", "PAGER": "cat"})
+                                "SYSTEMD_PAGER": "", "PAGER": "cat", "HOME": os.path.expanduser("~"),
+                                "GIT_TERMINAL_PROMPT": "0"})
         return p.returncode, (p.stdout + p.stderr).strip()
     except subprocess.TimeoutExpired:
         return 124, f"timed out after {timeout}s"
@@ -82,7 +87,48 @@ def status():
         "healthy": healthy,
         "tracker_port": CFG.tracker_port,
         "last_action": LAST_ACTION["result"],
+        "version": version(),
+        "can_update": bool(CFG.update_unit),
         "now": time.time(),
+    }
+
+
+def version():
+    """The checked-out commit, read as this service's own user (who owns the checkout)."""
+    if not CFG.app_dir:
+        return None
+    code, out = run([CFG.git, "-C", CFG.app_dir, "log", "-1", "--format=%h\x1f%s\x1f%cr\x1f%D"], timeout=10)
+    if code != 0 or "\x1f" not in out:
+        return None
+    h, subj, when, refs = (out.split("\x1f") + ["", "", "", ""])[:4]
+    branch = next((r.split("-> ")[-1] for r in refs.split(", ") if r.startswith("HEAD -> ")), "")
+    return {"commit": h, "subject": subj[:90], "when": when, "branch": branch}
+
+
+def update_status():
+    if not CFG.update_unit:
+        return {"available": False}
+    code, out = run([CFG.systemctl, "show", CFG.update_unit, "--no-pager", "--property",
+                     "ActiveState,SubState,Result,ExecMainStatus,InvocationID,ExecMainStartTimestamp,ExecMainExitTimestamp"])
+    props = dict(line.split("=", 1) for line in out.splitlines() if "=" in line) if code == 0 else {}
+    inv = props.get("InvocationID", "")
+    lines = []
+    if inv:
+        _, text = run([CFG.journalctl, "-u", CFG.update_unit, f"_SYSTEMD_INVOCATION_ID={inv}",
+                       "--no-pager", "-o", "cat", "-n", "400"], timeout=15)
+        lines = text.splitlines()
+    active = props.get("ActiveState", "unknown")
+    return {
+        "available": True,
+        "running": active in ("activating", "active", "reloading", "deactivating"),
+        "active": active,
+        "result": props.get("Result", ""),
+        "exit": props.get("ExecMainStatus", ""),
+        "started": props.get("ExecMainStartTimestamp", ""),
+        "finished": props.get("ExecMainExitTimestamp", ""),
+        "ran": bool(inv),
+        "lines": lines[-400:],
+        "version": version(),
     }
 
 
@@ -131,6 +177,23 @@ def do_action(name):
         return 200, result
 
 
+def do_update():
+    with ACTION_LOCK:
+        wait = COOLDOWN - (time.time() - LAST_ACTION["at"])
+        if wait > 0:
+            return 429, {"error": f"Easy! Try again in {wait:.0f}s."}
+        if update_status().get("running"):
+            return 409, {"error": "An update is already running."}
+        code, out = sudo(CFG.systemctl, "start", "--no-block", CFG.update_unit)
+        LAST_ACTION["at"] = time.time()
+        log.info("update requested -> exit %s %s", code, out[-300:])
+        if code != 0:
+            hint = ("sudo refused. Re-run sudo ./setup.sh to install the sudoers rule."
+                    if any(w in out for w in ("password is required", "not allowed", "a terminal is required")) else None)
+            return 200, {"ok": False, "error": out[-500:] or f"exit {code}", "hint": hint}
+        return 200, {"ok": True, "before": version()}
+
+
 # ---------- HTTP ----------
 class Handler(BaseHTTPRequestHandler):
     server_version = "DailyTrackerAdmin/1.0"
@@ -177,6 +240,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, PAGE.encode(), "text/html; charset=utf-8")
         if u.path == "/api/status":
             return self.json(status())
+        if u.path == "/api/update":
+            return self.json(update_status())
         if u.path == "/api/logs":
             try:
                 lines = max(10, min(int(q.get("lines", ["200"])[0]), 2000))
@@ -198,6 +263,9 @@ class Handler(BaseHTTPRequestHandler):
             log.warning("refused cross-site POST from %s (origin %s)", self.client_address[0], origin)
             return self.json({"error": "refused"}, 403)
         m = re.match(r"^/api/action/([a-z-]+)$", urlparse(self.path).path)
+        if m and m.group(1) == "update" and CFG.update_unit:
+            code, body = do_update()
+            return self.json(body, code)
         if not m or m.group(1) not in ACTIONS:
             return self.json({"error": "unknown action"}, 404)
         code, body = do_action(m.group(1))
@@ -269,6 +337,12 @@ button{font:inherit;border:0;cursor:pointer;color:inherit}
 .b.go{background:var(--yes);color:#1f6b4f;box-shadow:0 5px 0 var(--yes-d);grid-column:1/-1;font-size:18px}
 .b.alt{background:#fff;color:var(--accent-d);box-shadow:0 5px 0 #e3dafc}
 .b.go:active{box-shadow:0 1px 0 var(--yes-d)} .b.alt:active{box-shadow:0 1px 0 #e3dafc}
+.b.up{background:var(--accent);color:#fff;box-shadow:0 5px 0 var(--accent-d);grid-column:1/-1;font-size:18px}
+.b.up:active{box-shadow:0 1px 0 var(--accent-d)}
+.spin{display:inline-block;width:14px;height:14px;border-radius:50%;border:3px solid #f3e3a8;border-top-color:#7a5a06;animation:sp .8s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+pre.log.small{height:auto;max-height:40vh;margin-top:12px}
+[hidden]{display:none!important}
 .verdict{margin-top:14px;border-radius:16px;padding:12px 14px;font-weight:800;display:none}
 .verdict.show{display:block;animation:pop .4s cubic-bezier(.3,1.5,.5,1)}
 .verdict.ok{background:#e6f8f0;color:#1f6b4f} .verdict.bad{background:#ffe8ee;color:#8a2c48} .verdict.wait{background:#fff6d9;color:#7a5a06}
@@ -297,6 +371,13 @@ canvas{position:fixed;inset:0;pointer-events:none;width:100%;height:100%}
     <p class="sub" style="margin:12px 2px 0;font-size:13px">Runs <code>systemctl daemon-reload</code>, then <code>systemctl restart</code>, and checks the tracker comes back.</p>
     <div class="verdict" id="verdict"></div>
   </div>
+  <div class="card" id="updCard" hidden>
+    <div class="loghead" style="margin-bottom:6px"><h2>Update</h2><span class="sub" id="ver" style="margin:0;font-size:13px"></span></div>
+    <div class="btns"><button class="b up" id="upd">Update from GitHub</button></div>
+    <p class="sub" style="margin:12px 2px 0;font-size:13px">Runs <code>git pull</code>, then <code>sudo ./setup.sh</code>. Takes a minute or two; this page restarts along the way.</p>
+    <div class="verdict" id="updVerdict"></div>
+    <pre class="log small" id="updLog" hidden></pre>
+  </div>
   <div class="card">
     <div class="loghead"><h2>Log</h2>
       <button class="chip on" id="follow">Live</button>
@@ -319,8 +400,12 @@ async function act(a) {
   return { code: r.status, body: await r.json() };
 }
 
+let pageVersion = null, updating = false;
+function verText(v) { return v ? `${v.branch ? v.branch + " · " : ""}${v.commit} · ${v.when}` : ""; }
 function paintStatus(s) {
   last = s;
+  $("#updCard").hidden = !s.can_update;
+  if (s.version) { $("#ver").textContent = verText(s.version); $("#ver").title = s.version.subject; if (!pageVersion) pageVersion = s.version.commit; }
   $("#unit").textContent = s.unit;
   const up = s.active === "active", mid = /activating|deactivating|reloading/.test(s.active);
   $("#dot").className = "dot " + (up && s.healthy ? "ok" : mid || (up && !s.healthy) ? "mid" : "bad");
@@ -379,6 +464,55 @@ async function run(a) {
 }
 
 $("#rr").onclick = () => run("reload-restart");
+
+// ---------- update ----------
+function updVerdict(cls, html) { const v = $("#updVerdict"); v.className = "verdict show " + cls; v.innerHTML = html; }
+function paintUpd(u) {
+  const box = $("#updLog");
+  if (u.lines && u.lines.length) {
+    box.hidden = false;
+    box.innerHTML = u.lines.map(l => {
+      const cls = /^==> Updated|^==> /.test(l) ? "mark" : /Refusing|error|fatal|Couldn't|failed/i.test(l) ? "err" : /warning/i.test(l) ? "warn" : "";
+      return cls ? `<span class="${cls}">${esc(l)}</span>` : esc(l);
+    }).join("\n");
+    box.scrollTop = box.scrollHeight;
+  }
+}
+async function watchUpdate(started) {
+  updating = true; $("#upd").disabled = true;
+  const t0 = Date.now(); let seenRunning = !started, misses = 0, u = null;
+  while (Date.now() - t0 < 20 * 60 * 1000) {
+    await new Promise(r => setTimeout(r, 1500));
+    try { u = await getJSON("/api/update"); misses = 0; }
+    catch { misses++; updVerdict("wait", `<span class="spin"></span>The admin page is restarting as part of the update…`); continue; }
+    paintUpd(u);
+    if (u.running) { seenRunning = true; updVerdict("wait", `<span class="spin"></span>Updating… (git pull, then setup.sh)`); continue; }
+    if (!seenRunning && Date.now() - t0 < 8000) continue;  // the unit may not have started yet
+    break;
+  }
+  updating = false; $("#upd").disabled = false;
+  if (!u) return;
+  const v = u.version;
+  if (u.result === "success") {
+    const changed = pageVersion && v && v.commit !== pageVersion;
+    updVerdict("ok", `Updated ✓ ${v ? esc(verText(v)) : ""}${v && v.subject ? `<br><small>${esc(v.subject)}</small>` : ""}
+      ${changed ? `<br><button class="chip on" id="reloadPage" style="margin-top:8px">Reload this page for the new version</button>` : ""}`);
+    if (changed) $("#reloadPage").onclick = () => location.reload();
+    burst(80);
+  } else {
+    updVerdict("bad", `The update didn't finish (${esc(u.result || u.active)}${u.exit ? ", exit " + esc(u.exit) : ""}). The log below says why.`);
+  }
+  refresh();
+}
+$("#upd").onclick = async () => {
+  if (busy || updating) return;
+  updVerdict("wait", `<span class="spin"></span>Starting the update…`);
+  $("#updLog").hidden = true;
+  const { code, body } = await act("update").catch(e => ({ code: 0, body: { error: String(e) } }));
+  if (code !== 200 || !body.ok) { updVerdict("bad", esc(body.error || "That didn't work.") + (body.hint ? "<br>" + esc(body.hint) : "")); return; }
+  watchUpdate(true);
+};
+getJSON("/api/update").then(u => { if (u.available && u.running) watchUpdate(false); else if (u.available) paintUpd(u); }).catch(() => {});
 $("#follow").onclick = () => { follow = !follow; $("#follow").classList.toggle("on", follow); $("#follow").textContent = follow ? "Live" : "Paused"; };
 $("#more").onclick = () => { lines = Math.min(lines * 2, 2000); $("#more").textContent = lines + " lines"; refresh(); };
 
@@ -420,13 +554,16 @@ def main():
     ap.add_argument("--systemctl", default="/usr/bin/systemctl")
     ap.add_argument("--journalctl", default="/usr/bin/journalctl")
     ap.add_argument("--sudo", default="/usr/bin/sudo")
+    ap.add_argument("--git", default="/usr/bin/git")
+    ap.add_argument("--app-dir", default=None, help="the app's git checkout (to show the version)")
+    ap.add_argument("--update-unit", default=None, help="one-off unit that updates the app (enables the Update button)")
     ap.add_argument("--verbose", action="store_true")
     CFG = ap.parse_args()
     logging.basicConfig(level=logging.DEBUG if CFG.verbose else logging.INFO,
                         format="%(levelname)s %(message)s" if os.environ.get("INVOCATION_ID")
                         else "%(asctime)s %(levelname)s %(message)s", stream=sys.stderr)
-    if not UNIT_RE.match(CFG.unit):
-        sys.exit("bad --unit")
+    if not UNIT_RE.match(CFG.unit) or (CFG.update_unit and not UNIT_RE.match(CFG.update_unit)):
+        sys.exit("bad --unit / --update-unit")
     try:
         CFG.allow_nets = [ipaddress.ip_network(n.strip(), strict=False) for n in CFG.allow.split(",") if n.strip()]
     except ValueError as e:

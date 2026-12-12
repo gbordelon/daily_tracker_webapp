@@ -29,11 +29,22 @@
 #   2. has no password: only devices on the allowed networks can open it, and it can run
 #      nothing but those fixed commands (a sudoers rule allows exactly two systemctl commands)
 #   3. uses a self-signed certificate, so the browser warns once; accept it to continue
+#   4. has an Update button: git pull, then setup.sh as root, via a root-owned updater
+#      (daily-tracker-update.service) that refuses unless the checkout matches GitHub
+#
+#   sudo ./setup.sh --update-url URL   where the updater fetches from as root (default: origin,
+#                                      git@github.com:... turned into https://github.com/...)
+#   sudo ./setup.sh --update-trust-local   let the updater run setup.sh from the checkout
+#                                      without checking it against GitHub (see README: risky)
 # Re-running the script is safe: it updates the venv and the units, then restarts.
 set -euo pipefail
 
 SERVICE=daily-tracker
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+UPDATE_SERVICE="daily-tracker-update"
+UPDATER_PATH="/usr/local/sbin/${UPDATE_SERVICE}"
+UPDATE_URL=""
+TRUST_LOCAL=0
 PORT=8080
 RUN_USER=""
 CREDENTIALS=""
@@ -53,7 +64,7 @@ say()  { printf '\033[1;35m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 run()  { if (( DRY_RUN )); then printf '  [dry-run] %s\n' "$*"; else "$@"; fi; }
-usage() { sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while (( $# )); do
   case "$1" in
@@ -66,6 +77,9 @@ while (( $# )); do
     --admin-allow) ADMIN_ALLOW="${2:?--admin-allow needs networks, e.g. 192.168.86.0/24}"; shift 2 ;;
     --new-cert) NEW_CERT=1; shift ;;
     --no-admin) ADMIN=0; shift ;;
+    --app-dir) APP_DIR="$(cd "${2:?--app-dir needs a folder}" && pwd)"; shift 2 ;;
+    --update-url) UPDATE_URL="${2:?--update-url needs a URL}"; shift 2 ;;
+    --update-trust-local) TRUST_LOCAL=1; shift ;;
     -h|--help) usage 0 ;;
     *) warn "unknown option: $1"; usage 1 ;;
   esac
@@ -94,7 +108,8 @@ if (( UNINSTALL )); then
   say "Removing ${SERVICE} and ${ADMIN_SERVICE} services"
   run systemctl disable --now "$ADMIN_SERVICE" 2>/dev/null || true
   run systemctl disable --now "$SERVICE" 2>/dev/null || true
-  run rm -f "$UNIT_PATH" "$ADMIN_UNIT_PATH" "$SUDOERS_PATH"
+  run rm -f "$UNIT_PATH" "$ADMIN_UNIT_PATH" "$SUDOERS_PATH" "$UPDATER_PATH" "/etc/systemd/system/${UPDATE_SERVICE}.service"
+  run rm -rf "/var/lib/${SERVICE}"
   run systemctl daemon-reload
   say "Done. Data (${APP_DIR}/data), logs and .venv were left in place."
   exit 0
@@ -115,8 +130,8 @@ sudo -u "$RUN_USER" test -r "$APP_DIR/server.py" 2>/dev/null || (( DRY_RUN )) \
 # ---------- Python + venv ----------
 PY="$(command -v python3 || true)"
 [[ -n "$PY" ]] || die "python3 not found (Debian/Ubuntu/Raspberry Pi OS: sudo apt install python3 python3-venv)"
-"$PY" -c 'import sys; sys.exit(sys.version_info < (3, 8))' || die "Python 3.8 or newer is required"
-"$PY" -c 'import venv, ensurepip' 2>/dev/null \
+"$PY" -I -c 'import sys; sys.exit(sys.version_info < (3, 8))' || die "Python 3.8 or newer is required"
+"$PY" -I -c 'import venv, ensurepip' 2>/dev/null \
   || die "Python's venv module is missing (Debian/Ubuntu/Raspberry Pi OS: sudo apt install python3-venv)"
 
 VENV="$APP_DIR/.venv"
@@ -203,7 +218,8 @@ run systemctl restart "$SERVICE"
 if (( ! DRY_RUN )); then
   ok=0
   for _ in $(seq 1 20); do
-    if systemctl is-active --quiet "$SERVICE" && "$VENV/bin/python" -c "import urllib.request,sys; urllib.request.urlopen(sys.argv[1], timeout=2)" \
+    # The venv belongs to the service user, so its Python runs as that user, never as root.
+    if systemctl is-active --quiet "$SERVICE" && sudo -u "$RUN_USER" -- "$VENV/bin/python" -I -c "import urllib.request,sys; urllib.request.urlopen(sys.argv[1], timeout=2)" \
          "http://127.0.0.1:${PORT}/healthz" >/dev/null 2>&1; then
       ok=1; break
     fi
@@ -267,12 +283,121 @@ if (( ADMIN )); then
     run chmod 600 "$TLS_DIR/key.pem"
   fi
 
-  # 2. sudoers: exactly two commands, no password, nothing else.
+  # 3. Update button: a root-owned updater run as a one-off systemd unit.
+  #    The tracker's user can edit everything in the app folder, so root never runs files
+  #    from it. The updater pulls as that user, fetches the same branch from GitHub itself
+  #    (into a root-only copy), refuses unless the checkout matches GitHub exactly, and then
+  #    runs setup.sh taken from that root-only copy.
+  UPDATE=0
+  if command -v git >/dev/null && sudo -u "$RUN_USER" git -C "$APP_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+    UPDATE=1
+    BRANCH="$(sudo -u "$RUN_USER" git -C "$APP_DIR" rev-parse --abbrev-ref HEAD)"
+    REMOTE="${UPDATE_URL:-$(sudo -u "$RUN_USER" git -C "$APP_DIR" remote get-url origin 2>/dev/null || true)}"
+    if [[ "$REMOTE" =~ ^git@github\.com:(.+)$ ]]; then REMOTE="https://github.com/${BASH_REMATCH[1]}"; fi
+    if [[ "$BRANCH" == "HEAD" || -z "$REMOTE" ]]; then
+      warn "the app folder is not on a branch with an 'origin' remote; the Update button is disabled"
+      UPDATE=0
+    fi
+  else
+    warn "the app folder is not a git checkout (or git is missing); the Update button is disabled"
+  fi
+  if (( UPDATE )); then
+    # The same options as this run, so an update keeps the current configuration.
+    SETUP_ARGS="$(printf '%q ' --port "$PORT" --admin-port "$ADMIN_PORT" --admin-allow "$ADMIN_ALLOW")"
+    [[ -n "$CREDENTIALS" ]] && SETUP_ARGS+="$(printf '%q ' --credentials "$CREDENTIALS")"
+    (( TRUST_LOCAL )) && SETUP_ARGS+="--update-trust-local "
+    [[ -n "${UPDATE_URL:-}" ]] && SETUP_ARGS+="$(printf '%q ' --update-url "$UPDATE_URL")"
+    UPDATER="$(cat <<EOF
+#!/usr/bin/env bash
+# Installed by setup.sh (root-owned). Re-run setup.sh instead of editing.
+# Updates Daily Tracker: git pull as ${RUN_USER}, verify against GitHub as root, run setup.sh.
+set -euo pipefail
+main() {
+  export PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8
+  cd /
+  umask 022
+  local app=$(printf %q "$APP_DIR") user=$(printf %q "$RUN_USER") remote=$(printf %q "$REMOTE") branch=$(printf %q "$BRANCH")
+  local trust_local=${TRUST_LOCAL} mirror=/var/lib/${SERVICE}/src.git
+  local home; home="\$(getent passwd "\$user" | cut -d: -f6)"
+  exec 9>/run/${SERVICE}-update.lock
+  flock -n 9 || { echo "Another update is already running."; exit 1; }
+  as_user() { runuser -u "\$user" -- env HOME="\$home" GIT_TERMINAL_PROMPT=0 "\$@"; }
+
+  echo "==> git pull (\${branch}) in \${app} as \${user}"
+  local before after want
+  before="\$(as_user git -C "\$app" rev-parse --short HEAD)"
+  as_user git -C "\$app" pull --ff-only origin "\$branch"
+  after="\$(as_user git -C "\$app" rev-parse HEAD)"
+  WORK="\$(mktemp -d /run/${SERVICE}-update.XXXXXX)"   # global: the EXIT trap runs after main returns
+  trap 'rm -rf "\$WORK"' EXIT
+  if (( trust_local )); then
+    echo "==> Using setup.sh from the checkout (--update-trust-local)"
+    cp "\$app/setup.sh" "\$WORK/setup.sh"
+  else
+    echo "==> Checking the checkout against \${remote} (fetched as root)"
+    if [[ ! -d "\$mirror" ]]; then
+      install -d -m 700 "\$(dirname "\$mirror")"
+      git init -q --bare "\$mirror"
+    fi
+    git --git-dir="\$mirror" fetch -q --force "\$remote" "+refs/heads/\${branch}:refs/heads/\${branch}" \\
+      || { echo "Couldn't fetch \${remote} as root. A private repository needs --update-url with a token, or --update-trust-local."; exit 1; }
+    want="\$(git --git-dir="\$mirror" rev-parse "refs/heads/\${branch}")"
+    if [[ "\$after" != "\$want" ]]; then
+      echo "Refusing to run setup.sh: the checkout is at \${after:0:7} but \${branch} on GitHub is \${want:0:7}."
+      echo "Local commits or a diverged branch? Fix the checkout, then try again."
+      exit 1
+    fi
+    git --git-dir="\$mirror" show "\${want}:setup.sh" > "\$WORK/setup.sh"
+  fi
+  echo "==> sudo ./setup.sh"
+  bash "\$WORK/setup.sh" --app-dir "\$app" --user "\$user" ${SETUP_ARGS}
+  echo "==> Updated \${before} -> \${after:0:7}"
+}
+main "\$@"
+exit
+EOF
+)"
+    UPDATE_UNIT="$(cat <<EOF
+# Installed by ${APP_DIR}/setup.sh. Re-run that script instead of editing this file.
+[Unit]
+Description=Daily Tracker update (git pull, then setup.sh)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=${UPDATER_PATH}
+Environment=HOME=/root
+TimeoutStartSec=20min
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=${UPDATE_SERVICE}
+EOF
+)"
+    say "Writing ${UPDATER_PATH}"
+    if (( DRY_RUN )); then
+      printf '%s\n' "$UPDATER" | sed 's/^/  | /'
+    else
+      tmpu="$(mktemp)"
+      printf '%s\n' "$UPDATER" > "$tmpu"
+      bash -n "$tmpu" || { rm -f "$tmpu"; die "the generated updater has a syntax error"; }
+      chown root:root "$tmpu"; chmod 755 "$tmpu"
+      mv -f "$tmpu" "$UPDATER_PATH"   # rename, so a running update keeps reading the old file
+    fi
+    install_unit "$UPDATE_SERVICE" "$UPDATE_UNIT"
+    UPDATE_SUDO=", ${SYSTEMCTL} start --no-block ${UPDATE_SERVICE}.service"
+  else
+    UPDATE_SUDO=""
+    run rm -f "$UPDATER_PATH" "/etc/systemd/system/${UPDATE_SERVICE}.service"
+  fi
+
+  # 4. sudoers: exactly these commands, no password, nothing else.
   SUDOERS="$(cat <<EOF
 # Installed by ${APP_DIR}/setup.sh for ${ADMIN_SERVICE}. Re-run that script instead of editing.
-# Lets the admin page reload systemd and restart the tracker without a password. Nothing else.
+# Lets the admin page reload systemd, restart the tracker and start the updater without a
+# password. Nothing else.
 Defaults:${RUN_USER} !requiretty
-${RUN_USER} ALL=(root) NOPASSWD: ${SYSTEMCTL} daemon-reload, ${SYSTEMCTL} restart ${SERVICE}.service
+${RUN_USER} ALL=(root) NOPASSWD: ${SYSTEMCTL} daemon-reload, ${SYSTEMCTL} restart ${SERVICE}.service${UPDATE_SUDO}
 EOF
 )"
   say "Writing ${SUDOERS_PATH}"
@@ -286,7 +411,7 @@ EOF
     rm -f "$tmps"
   fi
 
-  # 3. The admin service. It must not use NoNewPrivileges, because it calls sudo.
+  # 5. The admin service. It must not use NoNewPrivileges, because it calls sudo.
   ADMIN_UNIT="$(cat <<EOF
 # Installed by ${APP_DIR}/setup.sh. Re-run that script instead of editing this file.
 [Unit]
@@ -304,7 +429,7 @@ Group=${RUN_GROUP}
 SupplementaryGroups=${JOURNAL_GROUP}
 WorkingDirectory=${APP_DIR}
 Environment=PYTHONUNBUFFERED=1
-ExecStart=${VENV}/bin/python ${APP_DIR}/admin.py --port ${ADMIN_PORT} --cert ${TLS_DIR}/cert.pem --key ${TLS_DIR}/key.pem --unit ${SERVICE}.service --tracker-port ${PORT} --allow ${ADMIN_ALLOW} --systemctl ${SYSTEMCTL} --journalctl ${JOURNALCTL} --sudo ${SUDO_BIN}
+ExecStart=${VENV}/bin/python ${APP_DIR}/admin.py --port ${ADMIN_PORT} --cert ${TLS_DIR}/cert.pem --key ${TLS_DIR}/key.pem --unit ${SERVICE}.service --tracker-port ${PORT} --allow ${ADMIN_ALLOW} --systemctl ${SYSTEMCTL} --journalctl ${JOURNALCTL} --sudo ${SUDO_BIN} --app-dir ${APP_DIR}$( (( UPDATE )) && echo " --update-unit ${UPDATE_SERVICE}.service")
 Restart=always
 RestartSec=5
 StandardOutput=journal
@@ -325,7 +450,7 @@ EOF
   if (( ! DRY_RUN )); then
     ok=0
     for _ in $(seq 1 15); do
-      if systemctl is-active --quiet "$ADMIN_SERVICE" && "$VENV/bin/python" -c "import ssl,sys,urllib.request; urllib.request.urlopen(sys.argv[1], timeout=2, context=ssl._create_unverified_context())" \
+      if systemctl is-active --quiet "$ADMIN_SERVICE" && sudo -u "$RUN_USER" -- "$VENV/bin/python" -I -c "import ssl,sys,urllib.request; urllib.request.urlopen(sys.argv[1], timeout=2, context=ssl._create_unverified_context())" \
            "https://127.0.0.1:${ADMIN_PORT}/api/status" >/dev/null 2>&1; then
         ok=1; break
       fi
@@ -342,7 +467,7 @@ else
   if [[ -f "$ADMIN_UNIT_PATH" || -f "$SUDOERS_PATH" ]]; then
     say "Removing the admin page (--no-admin)"
     run systemctl disable --now "$ADMIN_SERVICE" 2>/dev/null || true
-    run rm -f "$ADMIN_UNIT_PATH" "$SUDOERS_PATH"
+    run rm -f "$ADMIN_UNIT_PATH" "$SUDOERS_PATH" "$UPDATER_PATH" "/etc/systemd/system/${UPDATE_SERVICE}.service"
     run systemctl daemon-reload
   fi
 fi
@@ -357,7 +482,7 @@ cat <<EOF
   Live log:        journalctl -u ${SERVICE} -f
   Log file:        ${APP_DIR}/logs/daily-tracker.log
   Restart:         sudo systemctl restart ${SERVICE}
-  Update the app:  git pull && sudo ./setup.sh
+  Update the app:  git pull && sudo ./setup.sh   (or the Update button on the admin page)
   Remove:          sudo ./setup.sh --uninstall
 EOF
 if (( ADMIN )); then

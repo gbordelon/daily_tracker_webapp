@@ -205,14 +205,30 @@ To update the app, run `git pull && sudo ./setup.sh`. Re-running the script is s
 2. **Reload & restart**: one button that runs `systemctl daemon-reload` and then `systemctl restart daily-tracker.service`. The page then waits for a new PID that is running and answering, and says "Restarted ✓ PID old → new". Otherwise it says what's wrong.
 3. **Log**: the tracker's journal (`journalctl -u daily-tracker.service`), following live. **More lines** shows more history.
 
+4. **Update from GitHub**: runs `git pull` and then `sudo ./setup.sh`, and shows its progress and output. The page restarts during the update and reconnects by itself. When the update finishes it shows the new version, with a button to reload the page if the page itself changed. The current branch and commit are shown next to the button.
+
+How the update stays safe without a password: the tracker's own user can edit every file in the app folder, so root never runs anything from it. `setup.sh` installs a root-owned updater (`/usr/local/sbin/daily-tracker-update`), run as a one-off systemd unit (`daily-tracker-update.service`):
+
+1. `git pull --ff-only` runs as the tracker's user.
+2. As root, the updater fetches the same branch from GitHub into a root-only copy (`/var/lib/daily-tracker`).
+3. It refuses to continue unless the checkout is exactly the commit on GitHub. Local commits or a diverged branch stop it.
+4. It runs `setup.sh` from that root-only copy, with the options it was installed with. An edited `setup.sh` in the folder is never run as root.
+
+The updater fetches from the checkout's `origin`, with `git@github.com:` addresses turned into `https://github.com/`, so a public repository needs no setup. For a private repository, root needs read access:
+
+1. `--update-url https://<token>@github.com/<owner>/<repo>.git` gives it a read-only token.
+2. `--update-trust-local` skips the GitHub check and runs `setup.sh` from the folder. Then anyone who can change files as the tracker's user, including through a bug in the tracker, could get root. Use it only if that is acceptable.
+
+The Update button appears only when the app folder is a git checkout on a branch with an `origin` remote.
+
 There is no password. In its place:
 
 1. **Network**: only devices on private home-network addresses can open the page. To limit it further, use for example `sudo ./setup.sh --admin-allow 192.168.86.0/24`, or a single phone with `--admin-allow 192.168.86.45/32`.
-2. **Fixed commands**: the page can run only that one button, and nothing typed into it reaches a command line. Its sudo rule (`/etc/sudoers.d/daily-tracker-admin`) allows exactly `systemctl daemon-reload` and `systemctl restart daily-tracker.service`. Any other command, such as `stop`, another service or a shell, is refused.
+2. **Fixed commands**: the page can run only its two buttons, and nothing typed into it reaches a command line. Its sudo rule (`/etc/sudoers.d/daily-tracker-admin`) allows exactly `systemctl daemon-reload`, `systemctl restart daily-tracker.service` and `systemctl start --no-block daily-tracker-update.service`. Any other command, such as `stop`, another service, the updater run directly, or a shell, is refused.
 3. **Other websites**: actions need a request that only the page itself can send, so a website open in your browser can't press the buttons for you.
 4. **Pacing**: one action at a time, with a 3-second pause between actions.
 
-Anyone already on your Wi-Fi can open the page, restart the tracker and read its log. That suits a home network. If you need more than that, narrow `--admin-allow`.
+Anyone already on your Wi-Fi can open the page, restart the tracker, read its log, and start an update. An update can only install what is on GitHub. That suits a home network. If you need more than that, narrow `--admin-allow`.
 
 **Certificate**: the page uses a self-signed certificate created by `setup.sh` (`tls/`, not committed to git). It follows Apple's rules for TLS certificates: valid for 800 days (Apple allows at most 825) and marked for server use. Without these, Safari on iPhone shows the warning but its "Visit Website" button does nothing. Re-running `setup.sh` replaces the certificate automatically when it:
 
