@@ -241,13 +241,11 @@ nav a.on svg{animation:hop .5s cubic-bezier(.3,1.6,.5,1)}
 .opt.sel{background:var(--accent);color:#fff;box-shadow:0 3px 0 var(--accent-d)}
 .opt.multi.sel{background:var(--yes);color:#1f6b4f;box-shadow:0 3px 0 var(--yes-d)}
 .opt.none.sel{background:#e9e4f3;color:var(--ink);box-shadow:0 3px 0 #d8d0ea}
-.opt .num{opacity:.6;font-size:12px;margin-left:4px}
-.check-row{display:flex;align-items:center;gap:8px;padding:6px 0}
-.check-row .lbl{flex:1;font-weight:700}
-.tick{width:42px;height:38px;border-radius:12px;display:grid;place-items:center;background:#f6f2ff;box-shadow:0 3px 0 #e8e0fb}
-.tick svg{width:20px;height:20px;stroke:currentColor;stroke-width:3.5;fill:none;stroke-linecap:round}
-.tick.yes.sel{background:var(--yes);color:#1f6b4f}
-.tick.no.sel{background:var(--no);color:#8a2c48}
+.opt.check{display:inline-flex;align-items:center;gap:5px}
+.opt.check svg{width:16px;height:16px;stroke:currentColor;stroke-width:3.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.opt.check.yes{background:var(--yes);color:#1f6b4f;box-shadow:0 3px 0 var(--yes-d)}
+.opt.check.no{background:var(--no);color:#8a2c48;box-shadow:0 3px 0 var(--no-d)}
+.nhint{font-size:12px;color:var(--muted);font-weight:700;margin:8px 2px 0}
 .tree-actions{display:grid;grid-template-columns:1fr 1.6fr;gap:10px;margin-top:20px}
 .tree-actions.solo{grid-template-columns:1fr}
 .b.small{flex-direction:row;justify-content:center;padding:13px 8px;font-size:17px}
@@ -275,7 +273,7 @@ nav a.on svg{animation:hop .5s cubic-bezier(.3,1.6,.5,1)}
 .ed-add{display:block;width:100%;margin-top:8px;border:2px dashed #e2d8ff;border-radius:14px;padding:9px;font-weight:800;color:var(--accent-d);background:transparent}
 .ed-slot{margin-top:10px}
 .ed-slot>.ed-k{font-weight:800;font-size:13px}
-.ed-slot>.ed-k.yes{color:var(--yes-d)} .ed-slot>.ed-k.no{color:var(--no-d)}
+.ed-slot>.ed-k.yes{color:var(--yes-d)} .ed-slot>.ed-k.no{color:var(--no-d)} .ed-slot>.ed-k.then{color:var(--accent-d)}
 .ed-max{font-size:12px;color:var(--muted);font-weight:700;margin-top:4px}
 .tog{display:flex;align-items:center;gap:12px;background:#fff;border-radius:16px;padding:12px;margin-top:8px;font-weight:700}
 .tog span{flex:1}
@@ -525,20 +523,22 @@ function offline(e) {
 
 /* ---------- prompt trees (same rules as core.py) ---------- */
 const TYPES = {
-  yesno: { label: "Yes / No", hint: "Did it happen? Yes or No can each lead to a follow-up." },
+  yesno: { label: "Yes / No", hint: "Did it happen? Yes and No can each lead to a follow-up, plus one asked either way." },
   choice: { label: "Pick one", hint: "A scale or list. One answer. Choices can carry a number for charts." },
   multi: { label: "Pick any", hint: "Select any number of options (or none)." },
-  checklist: { label: "Checklist", hint: "Several yes/no lines answered together." },
+  checklist: { label: "Checklist", hint: "Several lines; tap each one: green = yes, red = no." },
   group: { label: "Group", hint: "Several questions asked one after another." },
 };
 const MAX_DEPTH = 3;
-const isSimple = it => it.node.type === "yesno" && !it.node.if_yes && !it.node.if_no;
+const FOLLOW = ["if_yes", "if_no", "then"];  // yes/no follow-ups: on Yes, on No, either way
+const isSimple = it => it.node.type === "yesno" && !FOLLOW.some(k => it.node[k]);
 function* visibleNodes(node, ans) {
   yield node;
   if (node.type === "yesno") {
     const a = ans[node.id];
     const nxt = a === "yes" ? node.if_yes : a === "no" ? node.if_no : null;
     if (nxt) yield* visibleNodes(nxt, ans);
+    if ((a === "yes" || a === "no") && node.then) yield* visibleNodes(node.then, ans);
   }
   for (const c of node.children || []) yield* visibleNodes(c, ans);
 }
@@ -702,9 +702,12 @@ function mountTree(box, item, ans, onChange) {
       let cur = Array.isArray(ans[id]) ? ans[id] : [];
       cur = v === "__none" ? [] : cur.includes(v) ? cur.filter(x => x !== v) : cur.concat(v);
       ans[id] = cur;
-    } else if (kind === "check") {
+    } else if (kind === "cycle") {
       const cur = ans[id] && typeof ans[id] === "object" && !Array.isArray(ans[id]) ? ans[id] : {};
-      cur[b.dataset.o] = v; ans[id] = cur;
+      const o = b.dataset.o, nxt = { "": "yes", yes: "no", no: "" }[cur[o] || ""];
+      if (nxt) cur[o] = nxt; else delete cur[o];
+      ans[id] = cur;
+      if (nxt === "yes") { const r = b.getBoundingClientRect(); confetti.burst(r.left + r.width / 2, r.top + r.height / 2, 10); }
     } else {
       ans[id] = v;
     }
@@ -724,17 +727,20 @@ function nodeHTML(n, ans, root, depth) {
       `<button class="pill ${x}${v === x ? " sel" : ""}" data-n="${n.id}" data-v="${x}">${ICON[x]}${LABEL[x]}</button>`).join("")}</div>`;
     const nxt = v === "yes" ? n.if_yes : v === "no" ? n.if_no : null;
     if (nxt) body += `<div class="follow d${depth + 1}">${nodeHTML(nxt, ans, false, depth + 1)}</div>`;
+    if ((v === "yes" || v === "no") && n.then) body += `<div class="follow d${depth + 1}">${nodeHTML(n.then, ans, false, depth + 1)}</div>`;
   } else if (n.type === "choice") {
-    body = `<div class="opts">${n.options.map(o => `<button class="opt${v === o.id ? " sel" : ""}" data-n="${n.id}" data-v="${o.id}">${esc(o.label)}${"value" in o ? `<span class="num">${esc(o.value)}</span>` : ""}</button>`).join("")}</div>`;
+    body = `<div class="opts">${n.options.map(o => `<button class="opt${v === o.id ? " sel" : ""}" data-n="${n.id}" data-v="${o.id}">${esc(o.label)}</button>`).join("")}</div>`;
   } else if (n.type === "multi") {
     const cur = Array.isArray(v) ? v : null;
     body = `<div class="opts">${n.options.map(o => `<button class="opt multi${cur && cur.includes(o.id) ? " sel" : ""}" data-n="${n.id}" data-k="multi" data-v="${o.id}">${esc(o.label)}</button>`).join("")}
       <button class="opt none${cur && !cur.length ? " sel" : ""}" data-n="${n.id}" data-k="multi" data-v="__none">None</button></div>`;
   } else if (n.type === "checklist") {
     const cur = v && typeof v === "object" && !Array.isArray(v) ? v : {};
-    body = n.options.map(o => `<div class="check-row"><span class="lbl">${esc(o.label)}</span>
-      <button class="tick no${cur[o.id] === "no" ? " sel" : ""}" data-n="${n.id}" data-k="check" data-o="${o.id}" data-v="no" aria-label="No">${ICON.no}</button>
-      <button class="tick yes${cur[o.id] === "yes" ? " sel" : ""}" data-n="${n.id}" data-k="check" data-o="${o.id}" data-v="yes" aria-label="Yes">${ICON.yes}</button></div>`).join("");
+    // Each line is one button: tap cycles not set -> green (yes) -> red (no) -> not set.
+    body = `<div class="opts">${n.options.map(o => {
+      const st = cur[o.id] || "";
+      return `<button class="opt check ${st}" data-n="${n.id}" data-k="cycle" data-o="${o.id}" aria-label="${esc(o.label)}: ${st === "yes" ? "yes" : st === "no" ? "no" : "not set"}">${st ? ICON[st] : ""}${esc(o.label)}</button>`;
+    }).join("")}</div><p class="nhint">Tap: green = yes, red = no, tap again to clear.</p>`;
   } else if (n.type === "group") {
     body = n.children.map(c => nodeHTML(c, ans, false, depth + 1)).join("");
   }
@@ -959,7 +965,7 @@ async function renderItems() {
   const act = data.items.filter(i => i.active), old = data.items.filter(i => !i.active);
   const row = (i, k, n) => `<li class="row" data-id="${esc(i.id)}">
       <span class="e">${esc(i.emoji || "✿")}</span>
-      <span class="n">${esc(i.name)}${isSimple(i) ? "" : `<span class="badge">${TYPES[i.node.type].label}${i.node.if_yes || i.node.if_no ? " +" : ""}</span>`}${i.streak > 1 ? `<span class="streak">${i.streak}-day streak</span>` : ""}
+      <span class="n">${esc(i.name)}${isSimple(i) ? "" : `<span class="badge">${TYPES[i.node.type].label}${FOLLOW.some(k => i.node[k]) ? " +" : ""}</span>`}${i.streak > 1 ? `<span class="streak">${i.streak}-day streak</span>` : ""}
         ${i.start > S.date ? `<div class="meta">starts ${esc(i.start)}</div>` : ""}</span>
       <button class="ib" data-act="up" aria-label="Move up" ${k === 0 ? "disabled style='opacity:.3'" : ""}>${ICON.up}</button>
       <button class="ib" data-act="down" aria-label="Move down" ${k === n - 1 ? "disabled style='opacity:.3'" : ""}>${ICON.down}</button>
@@ -1037,7 +1043,7 @@ function blankNode(type, label = "") {
 }
 function allNodeIds(n, out = new Set()) {
   out.add(n.id);
-  ["if_yes", "if_no"].forEach(k => n[k] && allNodeIds(n[k], out));
+  FOLLOW.forEach(k => n[k] && allNodeIds(n[k], out));
   (n.children || []).forEach(c => allNodeIds(c, out));
   return out;
 }
@@ -1211,7 +1217,7 @@ function edBody(n, depth, path) {
     if (n.type === "choice") h += `<p class="ed-max">The # box is optional: give choices numbers (e.g. 1–5) to chart them.</p>`;
   }
   if (n.type === "yesno") {
-    for (const [k, lab, cls] of [["if_yes", "If Yes", "yes"], ["if_no", "If No", "no"]]) {
+    for (const [k, lab, cls] of [["if_yes", "If Yes", "yes"], ["if_no", "If No", "no"], ["then", "Either way (after Yes or No)", "then"]]) {
       h += `<div class="ed-slot"><div class="ed-k ${cls}">${lab} →</div>`;
       if (n[k]) h += edNode(n[k], depth + 1, `${path}.${k}`);
       else if (depth < MAX_DEPTH) h += `<button class="ed-add" data-act="addfollow" data-k="${k}" data-path="${path}">＋ Ask a follow-up</button>`;
@@ -1242,7 +1248,7 @@ function forPreview(n) {
   (function fill(x) {
     if ("label" in x && !x.label) x.label = "(question)";
     (x.options || []).forEach((o, i) => { if (!o.label) o.label = `Option ${i + 1}`; });
-    ["if_yes", "if_no"].forEach(k => x[k] && fill(x[k]));
+    FOLLOW.forEach(k => x[k] && fill(x[k]));
     (x.children || []).forEach(fill);
   })(c);
   c.id = "preview";

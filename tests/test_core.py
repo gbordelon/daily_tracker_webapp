@@ -98,6 +98,43 @@ class BranchTests(unittest.TestCase):
         self.assertTrue(core.is_done(it, {ROOT: "yes", "bbbbbb0002": [], "bbbbbb0003": "cccccc0003"}))
 
 
+class EitherWayTests(unittest.TestCase):
+    def item(self):
+        return core.normalize_item({"id": ROOT, "name": "Meds", "start": "2026-12-01", "node": core.validate_node({
+            "id": ROOT, "type": "yesno",
+            "if_no": {"id": "bbbbbb0001", "type": "choice", "label": "Why not", "options": [
+                {"id": "cccccc0001", "label": "Forgot"}, {"id": "cccccc0002", "label": "Ran out"}]},
+            "then": {"id": "bbbbbb0002", "type": "choice", "label": "Mood", "options": [
+                {"id": "cccccc0003", "label": "Good"}, {"id": "cccccc0004", "label": "Low"}]}})})
+
+    def test_asked_after_yes_or_no_not_skip(self):
+        it = self.item()
+        vis = lambda ans: [n["id"] for n in core.visible(it["node"], ans)]  # noqa: E731
+        self.assertEqual(vis({ROOT: "yes"}), [ROOT, "bbbbbb0002"])
+        self.assertEqual(vis({ROOT: "no"}), [ROOT, "bbbbbb0001", "bbbbbb0002"])  # branch first, then either-way
+        self.assertEqual(vis({ROOT: "skip"}), [ROOT])
+        self.assertEqual(vis({}), [ROOT])
+        self.assertFalse(core.is_complete(it, {ROOT: "yes"}))
+        self.assertTrue(core.is_complete(it, {ROOT: "yes", "bbbbbb0002": "cccccc0003"}))
+
+    def test_columns_and_depth(self):
+        it = self.item()
+        self.assertEqual([c[1] for c in core.item_columns(it)], ["Meds", "Meds › Why not", "Meds › Mood"])
+        deep = {"id": ROOT, "type": "yesno", "then": {"id": "bbbbbb0001", "type": "yesno", "label": "2",
+                "then": {"id": "bbbbbb0002", "type": "yesno", "label": "3",
+                         "then": {"id": "bbbbbb0003", "type": "yesno", "label": "4"}}}}
+        with self.assertRaisesRegex(ValueError, "3 levels"):
+            core.validate_node(deep)
+
+    def test_removing_either_way_keeps_history(self):
+        it = self.item()
+        new = core.validate_node({"id": ROOT, "type": "yesno"})
+        it["retired"] = core.retire_removed(it, new)
+        it["node"] = new
+        self.assertIn("bbbbbb0002", [c[0] for c in core.item_columns(it)])
+        self.assertEqual(core.item_cells(it, {ROOT: "yes", "bbbbbb0002": "cccccc0004"})["bbbbbb0002"], "Low")
+
+
 class ColumnTests(unittest.TestCase):
     def test_columns_and_cells(self):
         it = exercise()

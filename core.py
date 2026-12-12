@@ -3,7 +3,8 @@
 A *prompt* (stored in items.json) is one thing asked each day. Its question is a tree of
 nodes, at most MAX_DEPTH levels deep:
 
-    yesno      Yes / No (/ Skip). Either answer may lead to a follow-up node (if_yes / if_no).
+    yesno      Yes / No (/ Skip). Either answer may lead to a follow-up node (if_yes / if_no),
+               and a third follow-up (then) can be asked after Yes or No alike.
     choice     pick one option ("scale"). Options may carry a number for charts.
     multi      pick any number of options (including none).
     checklist  several yes/no lines answered together.
@@ -28,6 +29,7 @@ MAX_OPTIONS = 20
 MAX_CHILDREN = 10
 ID_RE = re.compile(r"^[0-9a-f]{6,32}$")
 SEP = " › "
+FOLLOW_KEYS = ("if_yes", "if_no", "then")  # yes/no follow-ups: on Yes, on No, either way
 
 
 # ---------- dates / tracking ----------
@@ -138,7 +140,7 @@ def validate_node(node, depth=1, ids=None, root=True):
         out["options"] = clean
 
     if t == "yesno":
-        for k in ("if_yes", "if_no"):
+        for k in FOLLOW_KEYS:
             if node.get(k):
                 out[k] = validate_node(node[k], depth + 1, ids, root=False)
 
@@ -168,7 +170,7 @@ def walk(node, path=()):
     """Every node with its label path (labels of ancestors and itself, root excluded)."""
     here = path + ((node["label"],) if "label" in node else ())
     yield node, here
-    for k in ("if_yes", "if_no"):
+    for k in FOLLOW_KEYS:
         if node.get(k):
             yield from walk(node[k], here)
     for c in node.get("children", []):
@@ -183,6 +185,8 @@ def visible(node, ans):
         nxt = node.get("if_yes") if a == "yes" else node.get("if_no") if a == "no" else None
         if nxt:
             yield from visible(nxt, ans)
+        if a in ("yes", "no") and node.get("then"):  # asked after either answer, not after a skip
+            yield from visible(node["then"], ans)
     for c in node.get("children", []):
         yield from visible(c, ans)
 
@@ -346,7 +350,7 @@ def retire_removed(item, new_node):
     for n, path in walk(item["node"], (item["name"],)):
         cols = node_columns(n, path)
         if any(c[0] not in keep for c in cols):
-            snap = {k: copy.deepcopy(v) for k, v in n.items() if k not in ("if_yes", "if_no", "children")}
+            snap = {k: copy.deepcopy(v) for k, v in n.items() if k not in FOLLOW_KEYS + ("children",)}
             key = (snap["id"], tuple(c[0] for c in cols))
             if key not in have:
                 retired.append({"node": snap, "path": list(path)})

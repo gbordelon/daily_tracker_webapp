@@ -37,13 +37,15 @@ Each prompt is one question asked every day, or a small tree of questions.
 
 | Kind | On the card | Answer |
 | --- | --- | --- |
-| Yes / No | Yes and No buttons | yes or no. Each answer can lead to its own follow-up question. |
-| Pick one | A row of choices | one choice. Choices can have a number (for example 1–5) for charts. |
+| Yes / No | Yes and No buttons | yes or no. Each answer can lead to its own follow-up, and a third follow-up can be asked after either answer. |
+| Pick one | A row of choices | one choice. Choices can have a number (for example 1–5) for charts. The number is used only in the data and isn't shown on the card. |
 | Pick any | Options to toggle, plus None | any number of options |
-| Checklist | Several lines, each with ✓ and ✗ | yes or no for every line |
+| Checklist | One button per line. Each tap goes from not set to green (yes), to red (no), and back to not set. | yes or no for every line |
 | Group | Several questions on the same card | each question in order |
 
 Follow-ups can themselves be any kind of question. A prompt can go 3 levels deep: the main question, a follow-up, and a follow-up to that.
+
+A yes/no question's follow-ups are **If Yes**, **If No** and **Either way**. "Either way" is asked after Yes or No, after that answer's own follow-up, but not after a Skip.
 
 Example: **Exercise?** If Yes, ask a group of two questions: *What kind?* (pick any: Run, Swim) and *How hard?* (pick one: Easy = 1, Hard = 3). If No, ask *Why not?* (pick one: Tired, Busy).
 
