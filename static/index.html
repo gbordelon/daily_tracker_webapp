@@ -87,8 +87,9 @@ header{display:flex;align-items:center;gap:12px;margin-bottom:14px}
 .stage{position:relative;min-height:340px}
 .card{
   position:relative;background:var(--card);border-radius:var(--r);padding:30px 20px 22px;text-align:center;
-  box-shadow:0 14px 40px rgba(140,116,232,.18),0 3px 0 #f0eafe;touch-action:none;user-select:none;-webkit-user-select:none
+  box-shadow:0 14px 40px rgba(140,116,232,.18),0 3px 0 #f0eafe;user-select:none;-webkit-user-select:none
 }
+.card.swipe{touch-action:none}  /* only the plain yes/no card swipes; tall question cards must scroll */
 .card .emoji{font-size:68px;line-height:1;display:inline-block;animation:wob 2.8s ease-in-out infinite}
 @keyframes wob{0%,100%{transform:rotate(-6deg) translateY(0)}50%{transform:rotate(6deg) translateY(-5px)}}
 .card h2{font-size:26px;margin:14px 0 6px;font-weight:800;word-wrap:break-word}
@@ -241,7 +242,6 @@ nav a.on svg{animation:hop .5s cubic-bezier(.3,1.6,.5,1)}
 .opt:active{transform:scale(.94)}
 .opt.sel{background:var(--accent);color:#fff;box-shadow:0 3px 0 var(--accent-d)}
 .opt.multi.sel{background:var(--yes);color:#1f6b4f;box-shadow:0 3px 0 var(--yes-d)}
-.opt.none.sel{background:#e9e4f3;color:var(--ink);box-shadow:0 3px 0 #d8d0ea}
 .opt.check{display:inline-flex;align-items:center;gap:5px}
 .opt.check svg{width:16px;height:16px;stroke:currentColor;stroke-width:3.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .opt.check.yes{background:var(--yes);color:#1f6b4f;box-shadow:0 3px 0 var(--yes-d)}
@@ -268,7 +268,13 @@ nav a.on svg{animation:hop .5s cubic-bezier(.3,1.6,.5,1)}
 .ed-head select{flex:1;min-width:0;border:2px solid #ece5ff;border-radius:12px;padding:8px;font:inherit;font-weight:800;background:#fff;color:var(--ink)}
 .ed-in{width:100%;border:2px solid #ece5ff;border-radius:12px;padding:10px 12px;font-size:16px;font-weight:700;outline:none;background:#fff}
 .ed-in:focus{border-color:var(--accent)}
-.ed-opt{display:flex;gap:6px;align-items:center;margin-top:6px}
+.ed-opt{display:flex;gap:6px;align-items:center;margin-top:6px;background:transparent;border-radius:14px}
+.drag{flex:none;width:28px;height:38px;display:grid;place-items:center;color:#b9aedc;cursor:grab;touch-action:none;border-radius:10px}
+.drag svg{width:18px;height:18px;fill:currentColor}
+.drag:active{cursor:grabbing;background:#f3eeff;color:var(--accent-d)}
+.ed-head .drag{height:34px}
+.dragging{position:relative;z-index:5;box-shadow:0 12px 28px rgba(140,116,232,.28);background:#fff;border-radius:16px;transition:none!important}
+.ed-opt.dragging{padding:2px 4px}
 .ed-opt .ed-in{flex:1;min-width:0}
 .ed-opt .ed-num{width:64px;flex:none;text-align:center}
 .ed-add{display:block;width:100%;margin-top:8px;border:2px dashed #e2d8ff;border-radius:14px;padding:9px;font-weight:800;color:var(--accent-d);background:transparent}
@@ -349,6 +355,7 @@ const ICON = {
   down: '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',
   x: '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>',
   back: '<svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-2"/></svg>',
+  grip: '<svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>',
   pen: '<svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16l-1 4zM14 6l3 3"/></svg>',
 };
 const LABEL = { yes: "Yes", no: "No", skip: "Skip" };
@@ -526,7 +533,7 @@ function offline(e) {
 const TYPES = {
   yesno: { label: "Yes / No", hint: "Did it happen? Yes and No can each lead to a follow-up, plus one asked either way." },
   choice: { label: "Pick one", hint: "A scale or list. One answer. Choices can carry a number for charts." },
-  multi: { label: "Pick any", hint: "Select any number of options (or none)." },
+  multi: { label: "Pick any", hint: "Tap any options that apply. Leaving all untapped means none." },
   checklist: { label: "Checklist", hint: "Several lines; tap each one once for yes, twice for no. Lines can stay blank." },
   group: { label: "Group", hint: "Several questions asked one after another." },
 };
@@ -563,11 +570,12 @@ function cleanAns(item, raw) {
   return out;
 }
 const answerable = (item, ans) => [...visibleNodes(item.node, ans)].filter(n => n.type !== "group");
-// A checklist never holds up Next: lines left unset are saved as "not set".
-const isComplete = (item, ans) => answerable(item, ans).every(n => n.type === "checklist" || validValue(n, ans[n.id]));
-function withChecklists(item, ans) {
+// Checklists and pick-any never hold up Next: nothing tapped is saved as "none" / "not set".
+const OPTIONAL = { checklist: () => ({}), multi: () => [] };
+const isComplete = (item, ans) => answerable(item, ans).every(n => n.type in OPTIONAL || validValue(n, ans[n.id]));
+function withDefaults(item, ans) {
   const a = JSON.parse(JSON.stringify(ans || {}));
-  for (const n of answerable(item, a)) if (n.type === "checklist" && !validValue(n, a[n.id])) a[n.id] = {};
+  for (const n of answerable(item, a)) if (n.type in OPTIONAL && !validValue(n, a[n.id])) a[n.id] = OPTIONAL[n.type]();
   return a;
 }
 const hasSkip = (item, ans) => answerable(item, ans).some(n => ans[n.id] === "skip");
@@ -677,7 +685,7 @@ function renderCard(item, anim = "pop-in") {
   let ans = startingAnswers(item);
   const next = $("#tnext", v);
   mountTree($("#tree", v), item, ans, (a, done) => { ans = a; next.disabled = !done; });
-  next.onclick = () => finishTree(item, cleanAns(item, withChecklists(item, ans)), next);
+  next.onclick = () => finishTree(item, cleanAns(item, withDefaults(item, ans)), next);
   if ($("#tskip", v)) $("#tskip", v).onclick = () => {
     const a = cleanAns(item, ans);
     for (const n of answerable(item, a)) if (!(n.id in a)) a[n.id] = "skip";
@@ -707,7 +715,7 @@ function mountTree(box, item, ans, onChange) {
     const id = b.dataset.n, kind = b.dataset.k, v = b.dataset.v;
     if (kind === "multi") {
       let cur = Array.isArray(ans[id]) ? ans[id] : [];
-      cur = v === "__none" ? [] : cur.includes(v) ? cur.filter(x => x !== v) : cur.concat(v);
+      cur = cur.includes(v) ? cur.filter(x => x !== v) : cur.concat(v);
       ans[id] = cur;
     } else if (kind === "cycle") {
       const cur = ans[id] && typeof ans[id] === "object" && !Array.isArray(ans[id]) ? ans[id] : {};
@@ -739,8 +747,8 @@ function nodeHTML(n, ans, root, depth) {
     body = `<div class="opts">${n.options.map(o => `<button class="opt${v === o.id ? " sel" : ""}" data-n="${n.id}" data-v="${o.id}">${esc(o.label)}</button>`).join("")}</div>`;
   } else if (n.type === "multi") {
     const cur = Array.isArray(v) ? v : null;
-    body = `<div class="opts">${n.options.map(o => `<button class="opt multi${cur && cur.includes(o.id) ? " sel" : ""}" data-n="${n.id}" data-k="multi" data-v="${o.id}">${esc(o.label)}</button>`).join("")}
-      <button class="opt none${cur && !cur.length ? " sel" : ""}" data-n="${n.id}" data-k="multi" data-v="__none">None</button></div>`;
+    body = `<div class="opts">${n.options.map(o => `<button class="opt multi${cur && cur.includes(o.id) ? " sel" : ""}" data-n="${n.id}" data-k="multi" data-v="${o.id}">${esc(o.label)}</button>`).join("")}</div>
+      <p class="nhint">Tap any that apply, or none.</p>`;
   } else if (n.type === "checklist") {
     const cur = v && typeof v === "object" && !Array.isArray(v) ? v : {};
     // Each line is one button: tap cycles not set -> green (yes) -> red (no) -> not set.
@@ -773,7 +781,7 @@ function renderSimpleCard(item, anim) {
   const v = setView(`
     ${progressHTML(item.id)}
     <div class="stage">
-      <div class="card ${anim}" id="card">
+      <div class="card swipe ${anim}" id="card">
         <div class="stamp" id="stamp"></div>
         <div class="emoji">${esc(item.emoji || "✿")}</div>
         <h2>${esc(item.name)}</h2>
@@ -1132,6 +1140,12 @@ async function renderEditor(id) {
 
   // tree editing (delegated)
   const tree = $("#edTree", v);
+  enableDragSort(tree, (listPath, from, to) => {  // e.g. "node.if_yes#options", 2 -> 0
+    const [nodePath, key] = listPath.split("#");
+    const arr = get(nodePath)[key];
+    arr.splice(to, 0, arr.splice(from, 1)[0]);
+    paint(); buzz(8);
+  });
   tree.oninput = e => {
     const el = e.target, path = el.dataset.path;
     if (!path) return;
@@ -1210,12 +1224,70 @@ async function renderEditor(id) {
   if (!item) $("#edName", v).focus();
 }
 
+/** Drag rows by their grip to reorder them (touch and mouse). Rows share a data-sort key. */
+function enableDragSort(root, onMove) {
+  root.addEventListener("pointerdown", e => {
+    const grip = e.target.closest(".drag");
+    if (!grip || e.button > 0) return;
+    const row = grip.closest("[data-sort]");
+    const key = row.dataset.sort;
+    const rows = [...row.parentElement.children].filter(el => el.dataset.sort === key);
+    if (rows.length < 2) return;
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    const from = rows.indexOf(row);
+    const tops = rows.map(r => r.getBoundingClientRect());
+    const gap = rows.length > 1 ? tops[1].top - tops[0].bottom : 6;
+    const h = tops[from].height + gap;
+    const startY = e.clientY, startScroll = scrollY;
+    let to = from, lastY = e.clientY, raf = 0;
+    row.classList.add("dragging");
+    rows.forEach(r => { if (r !== row) r.style.transition = "transform .18s ease"; });
+    const layout = () => {
+      const dy = lastY - startY + (scrollY - startScroll);
+      row.style.transform = `translateY(${dy}px) scale(1.02)`;
+      const mid = tops[from].top + tops[from].height / 2 + dy - (scrollY - startScroll);
+      to = from;
+      rows.forEach((r, i) => {
+        if (i === from) return;
+        const m = tops[i].top + tops[i].height / 2 - (scrollY - startScroll);
+        if (i > from && mid > m) to = Math.max(to, i);
+        if (i < from && mid < m) to = Math.min(to, i);
+      });
+      rows.forEach((r, i) => {
+        if (i === from) return;
+        r.style.transform = i > from && i <= to ? `translateY(${-h}px)` : i < from && i >= to ? `translateY(${h}px)` : "";
+      });
+    };
+    const tick = () => {  // scroll the page while dragging near the top or bottom edge
+      const edge = 70, sp = lastY < edge ? -(edge - lastY) / 4 : lastY > innerHeight - edge ? (lastY - innerHeight + edge) / 4 : 0;
+      if (sp) { scrollBy(0, sp); layout(); }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    const move = ev => { lastY = ev.clientY; layout(); };
+    const up = () => {
+      cancelAnimationFrame(raf);
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", up);
+      grip.removeEventListener("pointercancel", up);
+      rows.forEach(r => { r.style.transform = ""; r.style.transition = ""; });
+      row.classList.remove("dragging");
+      if (to !== from) onMove(key, from, to);
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
+    grip.addEventListener("pointercancel", up);
+  });
+}
+
 /** Editor HTML for a node's body (and, for follow-ups, its own header). */
 function edBody(n, depth, path) {
   let h = "";
   if (n.type === "choice" || n.type === "multi" || n.type === "checklist") {
     const what = n.type === "checklist" ? "line" : n.type === "choice" ? "choice" : "option";
-    h += n.options.map((o, i) => `<div class="ed-opt">
+    h += n.options.map((o, i) => `<div class="ed-opt" data-sort="${path}#options" data-i="${i}">
+        ${n.options.length > 1 ? `<span class="drag" aria-label="Drag to reorder" title="Drag to reorder">${ICON.grip}</span>` : ""}
         <input class="ed-in" data-path="${path}" data-f="opt" data-i="${i}" maxlength="40" placeholder="${what[0].toUpperCase() + what.slice(1)} ${i + 1}" value="${esc(o.label)}">
         ${n.type === "choice" ? `<input class="ed-in ed-num" data-path="${path}" data-f="num" data-i="${i}" inputmode="decimal" placeholder="#" title="Optional number for charts" value="${esc(o.value ?? "")}">` : ""}
         <button class="ib" data-act="delopt" data-path="${path}" data-i="${i}" aria-label="Remove" ${n.options.length <= (n.type === "choice" ? 2 : 1) ? "disabled style='opacity:.3'" : ""}>${ICON.x}</button>
@@ -1233,16 +1305,16 @@ function edBody(n, depth, path) {
     }
   }
   if (n.type === "group") {
-    h += n.children.map((c, i) => edNode(c, depth + 1, `${path}.children.${i}`)).join("");
+    h += n.children.map((c, i) => edNode(c, depth + 1, `${path}.children.${i}`, n.children.length > 1 ? `${path}#children` : null, i)).join("");
     h += depth < MAX_DEPTH ? `<button class="ed-add" data-act="addchild" data-path="${path}">＋ Add question</button>` : "";
   }
   return h;
 }
-function edNode(n, depth, path) {
+function edNode(n, depth, path, sortKey = null, idx = 0) {
   const opts = Object.entries(TYPES).filter(([t]) => t !== "group" || depth < MAX_DEPTH)
     .map(([t, x]) => `<option value="${t}"${t === n.type ? " selected" : ""}>${x.label}</option>`).join("");
-  return `<div class="ed-node d${depth}">
-      <div class="ed-head"><select data-path="${path}" data-f="type">${opts}</select>
+  return `<div class="ed-node d${depth}"${sortKey ? ` data-sort="${sortKey}" data-i="${idx}"` : ""}>
+      <div class="ed-head">${sortKey ? `<span class="drag" aria-label="Drag to reorder" title="Drag to reorder">${ICON.grip}</span>` : ""}<select data-path="${path}" data-f="type">${opts}</select>
         <button class="ib" data-act="remove" data-path="${path}" aria-label="Remove">${ICON.x}</button></div>
       <input class="ed-in" data-path="${path}" data-f="label" maxlength="80" placeholder="Question, e.g. What kind?" value="${esc(n.label || "")}">
       ${edBody(n, depth, path)}
@@ -1274,7 +1346,7 @@ function tryIt(item) {
     </div>`;
   document.body.appendChild(m);
   mountTree($("#tryTree", m), item, {}, (a, done) => {
-    $("#trySum", m).textContent = done ? "Would save: " + summary(item, cleanAns(item, withChecklists(item, a))) : "";
+    $("#trySum", m).textContent = done ? "Would save: " + summary(item, cleanAns(item, withDefaults(item, a))) : "";
   });
   const close = () => m.remove();
   $("#tryClose", m).onclick = close;
