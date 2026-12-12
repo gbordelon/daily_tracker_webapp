@@ -17,7 +17,7 @@ Answers for one prompt on one day are a flat dict {node_id: value}:
     yesno      "yes" | "no" | "skip"
     choice     option id | "skip"
     multi      [option ids] | "skip"
-    checklist  {line id: "yes" | "no"} | "skip"
+    checklist  {line id: "yes" | "no"} | "skip"   (lines left unset are simply missing)
 """
 import copy
 import re
@@ -205,7 +205,8 @@ def valid_value(node, v):
     if t == "multi":
         return isinstance(v, list) and all(x in ids for x in v) and len(set(v)) == len(v)
     if t == "checklist":
-        return isinstance(v, dict) and set(v) == set(ids) and all(x in ("yes", "no") for x in v.values())
+        # Lines may be left unset: Next works with an unfinished checklist.
+        return isinstance(v, dict) and set(v) <= set(ids) and all(x in ("yes", "no") for x in v.values())
     return False
 
 

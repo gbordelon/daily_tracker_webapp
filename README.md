@@ -40,7 +40,7 @@ Each prompt is one question asked every day, or a small tree of questions.
 | Yes / No | Yes and No buttons | yes or no. Each answer can lead to its own follow-up, and a third follow-up can be asked after either answer. |
 | Pick one | A row of choices | one choice. Choices can have a number (for example 1–5) for charts. The number is used only in the data and isn't shown on the card. |
 | Pick any | Options to toggle, plus None | any number of options |
-| Checklist | One button per line. Each tap goes from not set to green (yes), to red (no), and back to not set. | yes or no for every line |
+| Checklist | One button per line. Each tap goes from not set to green (yes), to blue (no), and back to not set. | yes or no for each line. Lines can stay blank, and Next works anyway. |
 | Group | Several questions on the same card | each question in order |
 
 Follow-ups can themselves be any kind of question. A prompt can go 3 levels deep: the main question, a follow-up, and a follow-up to that.
@@ -109,7 +109,7 @@ Your past days are sent right away, and new days are sent every time you save. *
    | Yes / No (the main question or a follow-up) | one | 1 = yes, 0 = no, blank = skip |
    | Pick one | one, plus "(number)" if choices have numbers | the choice's name (and its number), or `skip` |
    | Pick any | one per option | 1 = picked, 0 = not picked, blank = skip |
-   | Checklist | one per line | 1 = yes, 0 = no, blank = skip |
+   | Checklist | one per line | 1 = yes, 0 = no, blank = skip or not set |
 
    Follow-up columns are named like `Exercise › Details › What kind? › Run`. A follow-up that wasn't asked that day, because of the other answer, is left blank.
 3. "Unsent" means any day whose answers differ from what was last sent:

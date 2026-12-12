@@ -161,7 +161,11 @@ class ColumnTests(unittest.TestCase):
                                                           {"id": "cccccc0002", "label": "Bed"}]})})
         self.assertEqual(core.item_cells(it, {ROOT: {"cccccc0001": "yes", "cccccc0002": "no"}}),
                          {f"{ROOT}.cccccc0001": 1, f"{ROOT}.cccccc0002": 0})
-        self.assertFalse(core.valid_value(it["node"], {"cccccc0001": "yes"}))  # every line needed
+        self.assertTrue(core.valid_value(it["node"], {"cccccc0001": "yes"}))  # unset lines allowed
+        self.assertTrue(core.valid_value(it["node"], {}))
+        self.assertFalse(core.valid_value(it["node"], {"zzzzzz9999": "yes"}))
+        self.assertEqual(core.item_cells(it, {ROOT: {"cccccc0001": "yes"}}), {f"{ROOT}.cccccc0001": 1})
+        self.assertTrue(core.is_complete(it, {ROOT: {}}))
 
     def test_edit_keeps_history_columns(self):
         it = exercise()

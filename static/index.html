@@ -14,7 +14,8 @@
 :root{
   --ink:#4a3f5c; --muted:#9a8fae; --card:#fff;
   --yes:#8fe3c0; --yes-d:#3fae85;
-  --no:#ffb3c4;  --no-d:#e2718f;
+  --no:#d9e8f6;  --no-d:#a9c5e0; --no-ink:#3d5e7e;  /* "no" answers: soft sky blue, never red */
+  --err:#e2718f;
   --skip:#ffe39a;--skip-d:#d4a72c;
   --accent:#c3b2ff; --accent-d:#8c74e8;
   --mochi:#a8e6cf; --mochi-d:#7fcf9f; --cheek:#ffadc0;
@@ -97,7 +98,7 @@ header{display:flex;align-items:center;gap:12px;margin-bottom:14px}
 .b{display:flex;flex-direction:column;align-items:center;gap:4px;border-radius:20px;padding:14px 6px 12px;font-weight:800;font-size:16px;transition:transform .08s, box-shadow .08s}
 .b svg{width:28px;height:28px;stroke:currentColor;stroke-width:3.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .b.yes{background:var(--yes);color:#1f6b4f;box-shadow:0 5px 0 var(--yes-d)}
-.b.no{background:var(--no);color:#8a2c48;box-shadow:0 5px 0 var(--no-d)}
+.b.no{background:var(--no);color:var(--no-ink);box-shadow:0 5px 0 var(--no-d)}
 .b.skip{background:var(--skip);color:#7a5a06;box-shadow:0 5px 0 var(--skip-d)}
 .b:active{transform:translateY(4px) scale(.97);box-shadow:0 1px 0 rgba(0,0,0,.15)}
 .stamp{position:absolute;top:16px;left:50%;padding:4px 14px;border:4px solid;border-radius:12px;font-weight:900;font-size:24px;letter-spacing:2px;opacity:0;transform:translateX(-50%) rotate(-10deg);pointer-events:none}
@@ -129,7 +130,7 @@ header{display:flex;align-items:center;gap:12px;margin-bottom:14px}
 .chip{border-radius:99px;padding:6px 14px;font-weight:800;font-size:14px;min-width:66px;text-align:center;transition:transform .15s}
 .chip:active{transform:scale(.9)}
 .chip.yes{background:var(--yes);color:#1f6b4f}
-.chip.no{background:var(--no);color:#8a2c48}
+.chip.no{background:var(--no);color:var(--no-ink)}
 .chip.skip{background:var(--skip);color:#7a5a06}
 .chip.locked{background:#eafaf3;color:var(--yes-d)}
 .stagger>*{animation:rowin .45s cubic-bezier(.3,1.5,.5,1) backwards}
@@ -156,7 +157,7 @@ header{display:flex;align-items:center;gap:12px;margin-bottom:14px}
 .hint{font-size:13px;color:var(--muted);font-weight:600;margin:0 0 16px 4px}
 .ib{width:34px;height:34px;border-radius:12px;display:grid;place-items:center;background:#f6f2ff;color:var(--accent-d);flex:none}
 .ib svg{width:18px;height:18px;stroke:currentColor;stroke-width:3;fill:none;stroke-linecap:round;stroke-linejoin:round}
-.ib.warn{background:var(--no);color:#8a2c48;width:auto;padding:0 10px;font-size:12px;font-weight:800}
+.ib.warn{background:var(--no);color:var(--no-ink);width:auto;padding:0 10px;font-size:12px;font-weight:800}
 .streak{font-size:11px;font-weight:800;color:#c4602b;background:#ffeadb;border-radius:99px;padding:2px 8px;margin-left:6px;white-space:nowrap}
 details{margin-top:8px}
 summary{font-weight:800;color:var(--muted);cursor:pointer;padding:6px 4px}
@@ -214,7 +215,7 @@ nav a.on svg{animation:hop .5s cubic-bezier(.3,1.6,.5,1)}
 .sbtn[disabled]{opacity:.6}
 .sbtn.ghost{background:#f6f2ff;color:var(--accent-d);box-shadow:0 4px 0 #e3dafc;margin-top:10px}
 .syncline{display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:800;color:var(--muted);margin:14px 0 0;min-height:22px;text-align:center}
-.syncline.ok{color:var(--yes-d)} .syncline.err{color:var(--no-d)}
+.syncline.ok{color:var(--yes-d)} .syncline.err{color:var(--err)}
 .spin{width:16px;height:16px;border-radius:50%;border:3px solid #e6defa;border-top-color:var(--accent-d);animation:spin .8s linear infinite;flex:none}
 @keyframes spin{to{transform:rotate(360deg)}}
 .pill{display:inline-block;font-size:12px;font-weight:800;border-radius:99px;padding:2px 9px;background:#eafaf3;color:var(--yes-d)}
@@ -234,7 +235,7 @@ nav a.on svg{animation:hop .5s cubic-bezier(.3,1.6,.5,1)}
 .pill svg{width:22px;height:22px;stroke:currentColor;stroke-width:3.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .pill:active{transform:translateY(3px);box-shadow:0 1px 0 #e8e0fb}
 .pill.yes.sel{background:var(--yes);color:#1f6b4f;box-shadow:0 4px 0 var(--yes-d)}
-.pill.no.sel{background:var(--no);color:#8a2c48;box-shadow:0 4px 0 var(--no-d)}
+.pill.no.sel{background:var(--no);color:var(--no-ink);box-shadow:0 4px 0 var(--no-d)}
 .opts{display:flex;flex-wrap:wrap;gap:8px}
 .opt{border-radius:16px;padding:10px 14px;font-weight:800;font-size:15px;background:#f6f2ff;box-shadow:0 3px 0 #e8e0fb;transition:transform .12s,background .2s}
 .opt:active{transform:scale(.94)}
@@ -244,7 +245,7 @@ nav a.on svg{animation:hop .5s cubic-bezier(.3,1.6,.5,1)}
 .opt.check{display:inline-flex;align-items:center;gap:5px}
 .opt.check svg{width:16px;height:16px;stroke:currentColor;stroke-width:3.5;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .opt.check.yes{background:var(--yes);color:#1f6b4f;box-shadow:0 3px 0 var(--yes-d)}
-.opt.check.no{background:var(--no);color:#8a2c48;box-shadow:0 3px 0 var(--no-d)}
+.opt.check.no{background:var(--no);color:var(--no-ink);box-shadow:0 3px 0 var(--no-d)}
 .nhint{font-size:12px;color:var(--muted);font-weight:700;margin:8px 2px 0}
 .tree-actions{display:grid;grid-template-columns:1fr 1.6fr;gap:10px;margin-top:20px}
 .tree-actions.solo{grid-template-columns:1fr}
@@ -526,7 +527,7 @@ const TYPES = {
   yesno: { label: "Yes / No", hint: "Did it happen? Yes and No can each lead to a follow-up, plus one asked either way." },
   choice: { label: "Pick one", hint: "A scale or list. One answer. Choices can carry a number for charts." },
   multi: { label: "Pick any", hint: "Select any number of options (or none)." },
-  checklist: { label: "Checklist", hint: "Several lines; tap each one: green = yes, red = no." },
+  checklist: { label: "Checklist", hint: "Several lines; tap each one once for yes, twice for no. Lines can stay blank." },
   group: { label: "Group", hint: "Several questions asked one after another." },
 };
 const MAX_DEPTH = 3;
@@ -550,8 +551,8 @@ function validValue(node, v) {
     case "yesno": return v === "yes" || v === "no";
     case "choice": return ids.includes(v);
     case "multi": return Array.isArray(v) && v.every(x => ids.includes(x));
-    case "checklist": return v && typeof v === "object" && !Array.isArray(v) &&
-      ids.every(i => v[i] === "yes" || v[i] === "no");
+    case "checklist": return v && typeof v === "object" && !Array.isArray(v) &&  // unset lines allowed
+      Object.keys(v).every(i => ids.includes(i) && (v[i] === "yes" || v[i] === "no"));
   }
   return false;
 }
@@ -562,7 +563,13 @@ function cleanAns(item, raw) {
   return out;
 }
 const answerable = (item, ans) => [...visibleNodes(item.node, ans)].filter(n => n.type !== "group");
-const isComplete = (item, ans) => answerable(item, ans).every(n => validValue(n, ans[n.id]));
+// A checklist never holds up Next: lines left unset are saved as "not set".
+const isComplete = (item, ans) => answerable(item, ans).every(n => n.type === "checklist" || validValue(n, ans[n.id]));
+function withChecklists(item, ans) {
+  const a = JSON.parse(JSON.stringify(ans || {}));
+  for (const n of answerable(item, a)) if (n.type === "checklist" && !validValue(n, a[n.id])) a[n.id] = {};
+  return a;
+}
 const hasSkip = (item, ans) => answerable(item, ans).some(n => ans[n.id] === "skip");
 /** One word for colours and stats: yes / no / skip / answered */
 function tone(item, ans) {
@@ -670,7 +677,7 @@ function renderCard(item, anim = "pop-in") {
   let ans = startingAnswers(item);
   const next = $("#tnext", v);
   mountTree($("#tree", v), item, ans, (a, done) => { ans = a; next.disabled = !done; });
-  next.onclick = () => finishTree(item, cleanAns(item, ans), next);
+  next.onclick = () => finishTree(item, cleanAns(item, withChecklists(item, ans)), next);
   if ($("#tskip", v)) $("#tskip", v).onclick = () => {
     const a = cleanAns(item, ans);
     for (const n of answerable(item, a)) if (!(n.id in a)) a[n.id] = "skip";
@@ -740,7 +747,7 @@ function nodeHTML(n, ans, root, depth) {
     body = `<div class="opts">${n.options.map(o => {
       const st = cur[o.id] || "";
       return `<button class="opt check ${st}" data-n="${n.id}" data-k="cycle" data-o="${o.id}" aria-label="${esc(o.label)}: ${st === "yes" ? "yes" : st === "no" ? "no" : "not set"}">${st ? ICON[st] : ""}${esc(o.label)}</button>`;
-    }).join("")}</div><p class="nhint">Tap: green = yes, red = no, tap again to clear.</p>`;
+    }).join("")}</div><p class="nhint">Tap once for yes, twice for no, a third time to clear. Lines can stay blank.</p>`;
   } else if (n.type === "group") {
     body = n.children.map(c => nodeHTML(c, ans, false, depth + 1)).join("");
   }
@@ -1267,7 +1274,7 @@ function tryIt(item) {
     </div>`;
   document.body.appendChild(m);
   mountTree($("#tryTree", m), item, {}, (a, done) => {
-    $("#trySum", m).textContent = done ? "Would save: " + summary(item, cleanAns(item, a)) : "";
+    $("#trySum", m).textContent = done ? "Would save: " + summary(item, cleanAns(item, withChecklists(item, a))) : "";
   });
   const close = () => m.remove();
   $("#tryClose", m).onclick = close;
